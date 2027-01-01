@@ -1,0 +1,49 @@
+# Demo with sample data: docker compose up --build, then open http://localhost:3000
+# The passwords below protect nothing: every port is bound to this computer only.
+name: sprint-planner-demo
+
+x-database-urls: &database-urls
+  MIGRATION_DATABASE_URL: postgres://postgres:postgres@db:5432/planner
+  DATABASE_URL: postgres://planner_app:planner_app@db:5432/planner
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: planner
+    ports: ['127.0.0.1:54330:5432']
+    volumes: ['db:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'planner']
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: { context: ., target: tools }
+    command: sh -c "pnpm exec tsx scripts/migrate.ts && pnpm exec tsx scripts/seed-demo.ts"
+    environment:
+      <<: *database-urls
+      OWNER_GITHUB_ID: '1'
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    build:
+      context: .
+      target: app
+      args: { APP_BUILD: demo }
+    environment:
+      DATABASE_URL: postgres://planner_app:planner_app@db:5432/planner
+      APP_URL: http://localhost:${PORT:-3000}
+      BETTER_AUTH_SECRET: demo-only-secret-not-for-production-use
+      GITHUB_CLIENT_ID: demo
+      GITHUB_CLIENT_SECRET: demo
+      OWNER_GITHUB_ID: '1'
+    ports: ['127.0.0.1:${PORT:-3000}:3000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  db:

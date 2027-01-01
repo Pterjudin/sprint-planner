@@ -1,0 +1,7 @@
+name: Idea
+description: Suggest a change. Read ROADMAP.md first.
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: What problem would this solve? }
+    validations: { required: true }
