@@ -59,7 +59,7 @@ test('a goal becomes a committed sprint through a brainstorm', async ({ page }) 
   expect(await scan(page)).toEqual(CLEAN);
 
   await page.getByLabel('Hours available').fill('10');
-  await page.getByRole('button', { name: 'Save dates and time' }).click();
+  await page.getByRole('button', { name: 'Save sprint' }).click();
   await expect(page.getByText('8 h free')).toBeVisible();
   await page.getByRole('button', { name: 'Accept First proof' }).click();
   await page.getByRole('button', { name: 'Accept Finish one small' }).click();
@@ -113,7 +113,7 @@ test('an answer is saved when the owner leaves, and the draft stays editable', a
   await expect(page.getByText('Claude is answering.')).toBeVisible();
   await show(page, 'Draft');
   await page.getByLabel('Hours available').fill('5');
-  await page.getByRole('button', { name: 'Save dates and time' }).click();
+  await page.getByRole('button', { name: 'Save sprint' }).click();
   await expect(page.getByText('2 h 24 min free')).toBeVisible();
   await page.reload();
   await show(page, 'Chat');
