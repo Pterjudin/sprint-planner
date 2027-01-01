@@ -12,14 +12,21 @@ import {
   sprints,
   yearGoals,
 } from '@/db/schema';
-import { nextSprintStart, todayIn, type IsoDate } from '@/domain/dates';
+import { nextSprintStart, todayIn } from '@/domain/dates';
 import { changeDraft, checkCommit, type Draft, type DraftContext } from '@/domain/draft';
-import { freeGoalSlot } from '@/domain/sprint';
-import { insertPlacement, isoDate, longText, notFound, plannedMinutes, titleText } from './board';
+import { freeGoalSlot, SPRINT_DEFAULTS, type SprintSettings } from '@/domain/sprint';
+import {
+  datesOf,
+  insertPlacement,
+  longText,
+  notFound,
+  plannedMinutes,
+  sprintFields,
+  titleText,
+} from './board';
 import { must, present, reject, type MutationContext } from './mutate';
 
 const id = z.uuid();
-const minutes = z.int().min(0).max(20160);
 const year = z.int().min(2000).max(2100);
 const base = { id, status: z.enum(['undecided', 'accepted', 'rejected']) };
 
@@ -57,10 +64,15 @@ export const draftItem = z.discriminatedUnion('kind', [
   }),
 ]);
 
-const sprintFields = { startsOn: isoDate, availableMinutes: minutes, lifeAdminMinutes: minutes };
 const MAX_DRAFT_ITEMS = 100;
 export const draftContent = z.strictObject({
   ...sprintFields,
+  // Drafts saved before sprints could be customised do not have these fields.
+  name: sprintFields.name.default(SPRINT_DEFAULTS.name),
+  weeks: sprintFields.weeks.default(SPRINT_DEFAULTS.weeks),
+  plannedPercent: sprintFields.plannedPercent.default(SPRINT_DEFAULTS.plannedPercent),
+  goalLimit: sprintFields.goalLimit.default(SPRINT_DEFAULTS.goalLimit),
+  doingLimit: sprintFields.doingLimit.default(SPRINT_DEFAULTS.doingLimit),
   items: z.array(draftItem).max(MAX_DRAFT_ITEMS),
   // Drafts saved before Claude could suggest changes do not have this field.
   suggestions: z
@@ -117,12 +129,20 @@ export async function loadDraftContext(
           plannedMinutes: await plannedMinutes(tx, planned.id),
         }
       : null,
-    otherStarts: allSprints
-      .filter((sprint) => sprint !== planned)
-      .map((sprint) => sprint.startsOn as IsoDate),
+    otherSprints: allSprints.filter((sprint) => sprint !== planned).map(datesOf),
     placeableNoteIds: placeable.map((note) => note.id),
   };
 }
+
+export const settingsOf = (sprint: Omit<SprintSettings, 'startsOn'> & { startsOn: string }) => ({
+  ...datesOf(sprint),
+  name: sprint.name,
+  availableMinutes: sprint.availableMinutes,
+  lifeAdminMinutes: sprint.lifeAdminMinutes,
+  plannedPercent: sprint.plannedPercent,
+  goalLimit: sprint.goalLimit,
+  doingLimit: sprint.doingLimit,
+});
 
 export const openPlanInput = z.object({});
 export async function openPlan(
@@ -138,13 +158,13 @@ export async function openPlan(
   }
   const [latest] = await tx.select().from(sprints).orderBy(desc(sprints.startsOn)).limit(1);
   const today = todayIn(planner.timezone, new Date());
+  const last = latest
+    ? settingsOf(latest)
+    : { ...SPRINT_DEFAULTS, availableMinutes: 0, lifeAdminMinutes: 0 };
+  const next = { name: null, startsOn: nextSprintStart(today, latest ? datesOf(latest) : null) };
   const draft: Draft = {
-    startsOn:
-      latest?.status === 'planned'
-        ? (latest.startsOn as IsoDate)
-        : nextSprintStart(today, (latest?.endsOn as IsoDate | undefined) ?? null),
-    availableMinutes: latest?.availableMinutes ?? 0,
-    lifeAdminMinutes: latest?.lifeAdminMinutes ?? 0,
+    ...last,
+    ...(latest?.status === 'planned' ? datesOf(latest) : next),
     items: [],
     suggestions: [],
   };
@@ -196,7 +216,7 @@ export async function saveDraft(
 
 export const editPlanInput = sessionInput.extend({
   change: z.discriminatedUnion('type', [
-    z.strictObject({ type: z.literal('sprint'), ...sprintFields }),
+    z.strictObject({ type: z.literal('sprint'), settings: z.strictObject(sprintFields) }),
     z.strictObject({ type: z.literal('put'), item: draftItem }),
     z.strictObject({ type: z.literal('decide'), itemId: id, status: base.status }),
     z.strictObject({ type: z.literal('revise'), itemId: id, accept: z.boolean() }),
@@ -270,11 +290,7 @@ export async function commitPlan(
     await created('outcome', present(row));
   }
 
-  const fields = {
-    startsOn: draft.startsOn,
-    availableMinutes: draft.availableMinutes,
-    lifeAdminMinutes: draft.lifeAdminMinutes,
-  };
+  const fields = settingsOf(draft);
   const [planned] = await tx.select().from(sprints).where(eq(sprints.status, 'planned'));
   const [sprint] = planned
     ? await tx
@@ -299,7 +315,7 @@ export async function commitPlan(
   ).map((goal) => goal.slot);
   for (const item of items) {
     if (item.kind !== 'goal') continue;
-    const slot = must(freeGoalSlot(slots));
+    const slot = must(freeGoalSlot(slots, draft.goalLimit));
     slots.push(slot);
     const { id: rowId, title, doneStatement, outcomeId } = item;
     const values = {

@@ -6,16 +6,15 @@ import { formatMinutes } from '@/domain/format';
 import type { BoardData, BoardGoal } from '@/server/views';
 import {
   addColumn,
-  changeHours,
   editGoal,
+  editSprint,
   removeColumn,
   renameColumn,
-  reschedule,
   shiftColumn,
 } from '../actions';
 import { useChanges } from '../ui/changes';
-import { Dialog, Field, hoursToMinutes, text } from '../ui/dialog';
-import type { IsoDate } from '@/domain/dates';
+import { Dialog, Field, text } from '../ui/dialog';
+import { fromTyped, SprintFields, toTyped } from '../ui/sprint-fields';
 
 export function GoalDialog({
   goal,
@@ -94,46 +93,36 @@ export function GoalDialog({
 export function SprintDialog({ board, onClose }: { board: BoardData; onClose: () => void }) {
   const { run, busy } = useChanges();
   const { sprint } = board;
-  const [available, setAvailable] = useState(String(sprint.availableMinutes / 60));
-  const [admin, setAdmin] = useState(String(sprint.lifeAdminMinutes / 60));
+  const [typed, setTyped] = useState(() => toTyped(sprint));
   const [leaving, setLeaving] = useState<string[]>([]);
+  const settings = fromTyped(typed);
   const done = board.columns.find(({ kind }) => kind === 'done');
   const unfinished = board.notes.filter(({ columnId }) => columnId !== done?.id);
-  const limit = capacityLimit({
-    availableMinutes: Math.round(Number(available) * 60),
-    lifeAdminMinutes: Math.round(Number(admin) * 60),
-  });
+  const limit = capacityLimit(settings);
   const planned = board.notes
     .filter(({ id }) => !leaving.includes(id))
     .reduce((sum, note) => sum + note.estimateMinutes, 0);
   const over = planned - limit;
-  const target = { sprintId: sprint.id, expectedVersion: sprint.version };
 
   return (
-    <Dialog title="Your time this sprint" onClose={onClose}>
+    <Dialog title="Edit sprint" onClose={onClose}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          const form = new FormData(event.currentTarget);
           void run(
-            changeHours,
+            editSprint,
             {
-              ...target,
-              availableMinutes: hoursToMinutes(form, 'available'),
-              lifeAdminMinutes: hoursToMinutes(form, 'admin'),
+              ...settings,
+              sprintId: sprint.id,
+              expectedVersion: sprint.version,
               returnNoteIds: leaving,
             },
             { done: onClose },
           );
         }}
       >
-        <HoursFields
-          available={available}
-          admin={admin}
-          onAvailable={setAvailable}
-          onAdmin={setAdmin}
-        />
+        <SprintFields typed={typed} onChange={setTyped} started={sprint.status === 'active'} />
         <p role="status" className={over > 0 ? 'font-bold text-alarm' : ''}>
           {over > 0
             ? `${formatMinutes(over)} over your limit of ${formatMinutes(limit)}.`
@@ -161,79 +150,10 @@ export function SprintDialog({ board, onClose }: { board: BoardData; onClose: ()
           </fieldset>
         )}
         <button className="btn-main" disabled={busy || over > 0}>
-          Save time
+          Save sprint
         </button>
       </form>
-      {sprint.status === 'planned' && (
-        <form
-          className="flex flex-col gap-3 border-t border-ink/20 pt-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const startsOn = text(new FormData(event.currentTarget), 'startsOn') as IsoDate;
-            void run(reschedule, { ...target, startsOn }, { done: onClose });
-          }}
-        >
-          <Field label="Start on" hint="A Monday. The sprint lasts 14 days.">
-            {(field) => (
-              <input
-                {...field}
-                name="startsOn"
-                type="date"
-                required
-                defaultValue={sprint.startsOn}
-              />
-            )}
-          </Field>
-          <button className="btn-line" disabled={busy}>
-            Move dates
-          </button>
-        </form>
-      )}
     </Dialog>
-  );
-}
-
-export function HoursFields({
-  available,
-  admin,
-  onAvailable,
-  onAdmin,
-}: {
-  available: string;
-  admin: string;
-  onAvailable: (value: string) => void;
-  onAdmin: (value: string) => void;
-}) {
-  const common = { type: 'number', inputMode: 'decimal', min: 0, step: 'any' } as const;
-  return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Hours available" hint="Over the whole 14 days.">
-        {(field) => (
-          <input
-            {...field}
-            {...common}
-            name="available"
-            max={336}
-            required
-            value={available}
-            onChange={(event) => onAvailable(event.target.value)}
-          />
-        )}
-      </Field>
-      <Field label="Hours for life admin" hint="Set aside before the 80% limit.">
-        {(field) => (
-          <input
-            {...field}
-            {...common}
-            name="admin"
-            max={336}
-            required
-            value={admin}
-            onChange={(event) => onAdmin(event.target.value)}
-          />
-        )}
-      </Field>
-    </div>
   );
 }
 

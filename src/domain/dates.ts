@@ -4,7 +4,6 @@ import { fail, ok, type Result } from './result';
 export type IsoDate = string & { readonly __brand: 'IsoDate' };
 
 const DAY_MS = 86_400_000;
-export const SPRINT_DAYS = 14;
 
 const toDayNumber = (date: IsoDate) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 const fromDayNumber = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10) as IsoDate;
@@ -24,7 +23,9 @@ export const daysBetween = (from: IsoDate, to: IsoDate) => toDayNumber(to) - toD
 /** 1 is Monday and 7 is Sunday. Day 0 of the Unix epoch was a Thursday. */
 export const isoWeekday = (date: IsoDate) => ((((toDayNumber(date) + 3) % 7) + 7) % 7) + 1;
 
-export const sprintEnd = (startsOn: IsoDate) => addDays(startsOn, SPRINT_DAYS - 1);
+export type SprintDates = { startsOn: IsoDate; weeks: number };
+
+export const sprintEnd = ({ startsOn, weeks }: SprintDates) => addDays(startsOn, weeks * 7 - 1);
 
 export function isTimezone(timezone: string): boolean {
   try {
@@ -46,10 +47,12 @@ export function todayIn(timezone: string, now: Date): IsoDate {
   return `${part('year')}-${part('month')}-${part('day')}` as IsoDate;
 }
 
-export function nextSprintStart(today: IsoDate, lastSprintEnd: IsoDate | null): IsoDate {
-  const earliest =
-    lastSprintEnd !== null && lastSprintEnd >= today ? addDays(lastSprintEnd, 1) : today;
-  return addDays(earliest, (8 - isoWeekday(earliest)) % 7);
+/** Keeps the weekday of the last sprint. The first sprint starts on a Monday. */
+export function nextSprintStart(today: IsoDate, last: SprintDates | null): IsoDate {
+  const weekday = last ? isoWeekday(last.startsOn) : 1;
+  const lastEnd = last && sprintEnd(last);
+  const earliest = lastEnd !== null && lastEnd >= today ? addDays(lastEnd, 1) : today;
+  return addDays(earliest, (weekday + 7 - isoWeekday(earliest)) % 7);
 }
 
 export type Quarter = { year: number; quarter: number };
@@ -59,8 +62,8 @@ const quarterOf = (date: IsoDate): Quarter => ({
   quarter: Math.ceil(Number(date.slice(5, 7)) / 3),
 });
 
-export function sprintTouchesQuarter(startsOn: IsoDate, { year, quarter }: Quarter): boolean {
-  return [quarterOf(startsOn), quarterOf(sprintEnd(startsOn))].some(
+export function sprintTouchesQuarter(dates: SprintDates, { year, quarter }: Quarter): boolean {
+  return [quarterOf(dates.startsOn), quarterOf(sprintEnd(dates))].some(
     (q) => q.year === year && q.quarter === quarter,
   );
 }

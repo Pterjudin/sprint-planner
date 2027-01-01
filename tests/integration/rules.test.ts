@@ -77,15 +77,34 @@ const setStatus = (status: string) =>
   t.appPool.query('update sprints set status = $1 where id = $2', [status, sprint]);
 
 describe('sprint rows', () => {
-  it('end on the second Sunday', async () => {
-    const { rows } = await t.owner.query('select ends_on::text from sprints');
-    expect(rows).toEqual([{ ends_on: '2027-01-31' }]);
+  it('end after whole weeks', async () => {
+    const end = async () => (await t.owner.query('select ends_on::text from sprints')).rows;
+    expect(await end()).toEqual([{ ends_on: '2027-01-31' }]);
+    await t.appPool.query('update sprints set weeks = 4');
+    expect(await end()).toEqual([{ ends_on: '2027-02-14' }]);
   });
-  it('must start on a Monday and must not overlap', async () => {
-    expect(await errorOf(addSprint('2027-02-02'))).toMatchObject({ constraint: 'sprints_monday' });
+  it('can start on any day but must not overlap, whatever the lengths', async () => {
     await setStatus('active');
     expect(await errorOf(addSprint('2027-01-25'))).toMatchObject({
       constraint: 'sprints_no_overlap',
+    });
+    await addSprint('2027-02-02');
+    expect(
+      await errorOf(t.appPool.query('update sprints set weeks = 3 where id = $1', [sprint])),
+    ).toMatchObject({ constraint: 'sprints_no_overlap' });
+  });
+  it.each([
+    ['sprints_weeks', 'weeks = 0, available_minutes = 0'],
+    ['sprints_weeks', 'weeks = 5'],
+    ['sprints_limits', 'goal_limit = 7'],
+    ['sprints_limits', 'doing_limit = 0'],
+    ['sprints_limits', 'planned_percent = 110'],
+    ['sprints_limits', 'planned_percent = 85'],
+    ['sprints_name', `name = ' '`],
+    ['sprints_available', 'weeks = 1, available_minutes = 10081'],
+  ])('are refused by %s when %s', async (constraint, change) => {
+    expect(await errorOf(t.appPool.query(`update sprints set ${change}`))).toMatchObject({
+      constraint,
     });
   });
   it('allow one planned and one active', async () => {
@@ -123,7 +142,7 @@ describe('sprint rows', () => {
 });
 
 describe('limits', () => {
-  it('refuse a fourth goal', async () => {
+  it('refuse a goal over the limit, and a limit below the goals', async () => {
     const add = (slot: number) =>
       t.appPool.query(
         `insert into sprint_goals (sprint_id, outcome_id, slot, title, done_statement)
@@ -132,15 +151,25 @@ describe('limits', () => {
       );
     await add(2);
     await add(3);
-    expect(await errorOf(add(4))).toMatchObject({ constraint: 'sprint_goals_slot' });
-    expect(await errorOf(add(3))).toMatchObject({ constraint: 'sprint_goals_three_per_sprint' });
+    const over = { constraint: 'sprint_goal_limit' };
+    expect(await errorOf(add(4))).toMatchObject(over);
+    expect(await errorOf(add(3))).toMatchObject({ constraint: 'sprint_goals_one_per_slot' });
+    await t.appPool.query('update sprints set goal_limit = 6');
+    for (const slot of [4, 5, 6]) await add(slot);
+    expect(await errorOf(add(7))).toMatchObject({ constraint: 'sprint_goals_slot' });
+    expect(await errorOf(t.appPool.query('update sprints set goal_limit = 5'))).toMatchObject(over);
   });
 
-  it('refuse a fourth note in Doing, and a Doing note without a slot', async () => {
+  it('refuse a note over the Doing limit, a limit below the notes, and a missing slot', async () => {
     for (const slot of [1, 2, 3]) await place(15, { kind: 'doing', slot });
     expect(await errorOf(place(15, { kind: 'doing', slot: 3 }))).toMatchObject({
-      constraint: 'sprint_notes_doing_limit',
+      constraint: 'sprint_notes_one_per_doing_slot',
     });
+    const over = { constraint: 'sprint_doing_limit' };
+    expect(await errorOf(place(15, { kind: 'doing', slot: 4 }))).toMatchObject(over);
+    expect(await errorOf(t.appPool.query('update sprints set doing_limit = 2'))).toMatchObject(
+      over,
+    );
     expect(await errorOf(place(15, { kind: 'doing' }))).toMatchObject({
       constraint: 'sprint_notes_doing_has_slot',
     });
@@ -158,9 +187,21 @@ describe('limits', () => {
         t.appPool.query('update sprint_notes set estimate_minutes = 226 where id = $1', [first]),
       ),
     ).toMatchObject(over);
-    for (const change of ['available_minutes = 599', 'life_admin_minutes = 1']) {
+    for (const change of [
+      'available_minutes = 599',
+      'life_admin_minutes = 1',
+      'planned_percent = 70',
+    ]) {
       expect(await errorOf(t.appPool.query(`update sprints set ${change}`))).toMatchObject(over);
     }
+  });
+
+  it('hold the Doing limit when slots race, even without the app lock', async () => {
+    await t.appPool.query('update sprints set doing_limit = 2');
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5, 6].map((slot) => errorOf(place(15, { kind: 'doing', slot }))),
+    );
+    expect(results.filter((result) => result === 'no error')).toHaveLength(2);
   });
 
   it('let only what fits through when requests race, even without the app lock', async () => {

@@ -210,9 +210,9 @@ export function Chat({
               What is sent to Anthropic
             </summary>
             <p>
-              When you press Send: your messages in this chat, this draft with its dates and hours,
-              today&rsquo;s date, and your saved year goals, quarterly outcomes and planned sprint
-              goals.
+              When you press Send: your messages in this chat, this draft with its dates, hours and
+              goal limit, today&rsquo;s date, and your saved year goals, quarterly outcomes and
+              planned sprint goals.
             </p>
             <p className="mt-2">
               Never sent: notes on your board or in your backlog, to-dos, parked ideas, history, or
@@ -226,7 +226,7 @@ export function Chat({
 }
 
 const Message = ({ role, body }: { role: 'owner' | 'claude'; body: string }) => (
-  <li className={role === 'owner' ? 'ml-6 rounded-md bg-note-plain p-3' : ''}>
+  <li className={role === 'owner' ? 'ml-6 rounded-md bg-tint p-3' : ''}>
     <p className="text-sm font-bold">{role === 'owner' ? 'You' : 'Claude'}</p>
     <p className="break-words whitespace-pre-line">{body}</p>
   </li>

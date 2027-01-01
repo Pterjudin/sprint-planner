@@ -16,6 +16,7 @@ export type Turn = {
       availableMinutes: number;
       lifeAdminMinutes: number;
       limitMinutes: number;
+      goalLimit: number;
       plannedMinutes: number;
     };
     questionsLeft: number;
@@ -75,12 +76,12 @@ export const claudeAnswer = z.strictObject({
     .max(40),
 });
 
-const SYSTEM = `You help one person turn a goal for the year into a plan for their next two-week sprint. You are a candid planning partner, not a cheerleader. They do all the work themselves, in their free time.
+const SYSTEM = `You help one person turn a goal for the year into a plan for their next sprint, which lasts from startsOn to endsOn. You are a candid planning partner, not a cheerleader. They do all the work themselves, in their free time.
 
 # The plan
 - Year goal: what they want this year, and why.
 - Quarterly outcome: what would prove progress by the end of a quarter. Belongs to a year goal.
-- Sprint goal: what they can finish in this sprint, with a statement that makes "done" measurable. Belongs to a quarterly outcome whose quarter overlaps the sprint. At most 3 in a sprint, counting saved ones.
+- Sprint goal: what they can finish in this sprint, with a statement that makes "done" measurable. Belongs to a quarterly outcome whose quarter overlaps the sprint. At most goalLimit in a sprint, counting saved ones.
 - Note: one step of 15 to 240 minutes, with a test for when it is done. Belongs to a sprint goal. Only plan notes for this sprint.
 
 All accepted and proposed work must fit in limitMinutes. Estimate how long a person needs, including travel and setting up.
@@ -100,7 +101,7 @@ You only make suggestions. They accept or reject each one, and you cannot save, 
 - "parent" is the id of an item in the state, or the ref of another change in the same answer.
 - Items under "saved" cannot be changed. You can only add to them.
 - Do not repeat items that are already in the draft. Do not propose a rejected item again unless they ask.
-- To suggest dropping an item, or changing the hours or dates, say so in "message". They make that change themselves.
+- To suggest dropping an item, or changing the hours, dates or limits, say so in "message". They make that change themselves.
 - Leave "changes" empty when you are only asking or answering.
 
 # Your answer

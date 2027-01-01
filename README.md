@@ -1,15 +1,17 @@
 # Sprint planner
 
-A self-hosted web app for running your own goals in 2-week sprints. One owner per install.
+A self-hosted web app for running your own goals in short sprints. One owner per install.
 
 **Status: in development.** You can plan a sprint, by hand or with Claude, commit it and work through it on the board. Closing a sprint is being built. See [ROADMAP.md](ROADMAP.md).
 
 ## What it does
 
-- Plan up to three goals for two weeks, linked to your year, in a draft that changes nothing until you commit it.
+- Plan a few goals for a sprint, linked to your year, in a draft that changes nothing until you commit it.
+- Shape each sprint: its name, its start day, and a length of 1 to 4 weeks. Two weeks from a Monday is the default.
 - Brainstorm with Claude if you want to. Claude only suggests, and you accept, edit or reject each item.
 - Move sticky notes by mouse, touch or keyboard, and add your own columns.
-- Keep to limits the app enforces: three notes in Doing, and no more than 80% of your free time planned.
+- Keep to limits the app enforces. They start at three goals, three notes in Doing and 80% of your free time planned, and you can change them for each sprint.
+- Switch between light and dark mode. The app follows your device until you choose.
 - Park ideas from any page, and keep small to-dos beside the board.
 
 ## Try the demo
@@ -57,7 +59,7 @@ Goals, notes and history stay in your Postgres database. Without an API key, not
 With a key, data is sent only when you press **Send to Claude** or **Ask again**:
 
 - the messages in this plan's chat
-- the draft: its dates, hours, items and pending suggestions, including rejected items
+- the draft: its dates, hours, goal limit, items and pending suggestions, including rejected items
 - today's date
 - your saved year goals with their reasons, your quarterly outcomes, and the goals of the planned sprint
 

@@ -1,27 +1,77 @@
-import { checkCapacity, type Hours } from './capacity';
-import { isoWeekday, sprintEnd, type IsoDate } from './dates';
+import { freeSlot } from './board';
+import { checkCapacity, checkHours, type Hours } from './capacity';
+import { sprintEnd, type IsoDate, type SprintDates } from './dates';
 import { fail, ok, type Result } from './result';
 
 export type SprintStatus = 'planned' | 'active' | 'closed';
-export const MAX_SPRINT_GOALS = 3;
+export const MAX_WEEKS = 4;
+export const MAX_LIMIT = 6;
+export const PLANNED_PERCENTS = [50, 60, 70, 80, 90, 100];
+export const MAX_SPRINT_NAME = 60;
 
-export function checkSprintDates(
-  startsOn: IsoDate,
-  otherStarts: readonly IsoDate[],
-): Result<{ startsOn: IsoDate; endsOn: IsoDate }> {
-  if (isoWeekday(startsOn) !== 1) {
-    return fail('not_monday', 'A sprint must start on a Monday.');
+/** Everything the owner can customise about one sprint. */
+export type SprintSettings = Hours &
+  SprintDates & { name: string | null; goalLimit: number; doingLimit: number };
+
+export const SPRINT_DEFAULTS = {
+  name: null,
+  weeks: 2,
+  plannedPercent: 80,
+  goalLimit: 3,
+  doingLimit: 3,
+};
+
+/** `used` is what the sprint already holds, so a limit can never drop below it. */
+export function checkSettings(
+  settings: SprintSettings,
+  used: { goals: number; doing: number },
+): Result<null> {
+  const { name, weeks, goalLimit, doingLimit, plannedPercent } = settings;
+  const within = (value: number, max: number) =>
+    Number.isInteger(value) && value >= 1 && value <= max;
+  if (name !== null && (name.trim() === '' || name.length > MAX_SPRINT_NAME)) {
+    return fail('invalid_settings', `A sprint name can have at most ${MAX_SPRINT_NAME} letters.`);
   }
-  const endsOn = sprintEnd(startsOn);
-  const clash = otherStarts.find((other) => other <= endsOn && sprintEnd(other) >= startsOn);
+  if (!within(weeks, MAX_WEEKS)) {
+    return fail('invalid_settings', `A sprint lasts 1 to ${MAX_WEEKS} weeks.`);
+  }
+  if (!within(goalLimit, MAX_LIMIT) || !within(doingLimit, MAX_LIMIT)) {
+    return fail('invalid_settings', `Goal and Doing limits go from 1 to ${MAX_LIMIT}.`);
+  }
+  if (!PLANNED_PERCENTS.includes(plannedPercent)) {
+    return fail('invalid_settings', 'Plan between 50% and 100% of your free time.');
+  }
+  if (used.goals > goalLimit) return tooManyGoals(goalLimit, used.goals);
+  if (used.doing > doingLimit) {
+    return fail(
+      'doing_full',
+      `Doing holds ${used.doing} notes, so its limit cannot be ${doingLimit}. Move some out first.`,
+      { limit: doingLimit },
+    );
+  }
+  return checkHours(settings, weeks);
+}
+
+const tooManyGoals = (limit: number, goals: number) =>
+  fail('goal_limit', `This sprint has a limit of ${limit}, and this makes ${goals} goals.`, {
+    limit,
+  });
+
+export function checkSprintDates(dates: SprintDates, others: readonly SprintDates[]): Result<null> {
+  const endsOn = sprintEnd(dates);
+  const clash = others.find(
+    (other) => other.startsOn <= endsOn && sprintEnd(other) >= dates.startsOn,
+  );
   return clash
-    ? fail('sprint_overlap', `This overlaps the sprint starting ${clash}.`, { startsOn: clash })
-    : ok({ startsOn, endsOn });
+    ? fail('sprint_overlap', `This overlaps the sprint starting ${clash.startsOn}.`, {
+        startsOn: clash.startsOn,
+      })
+    : ok(null);
 }
 
 export function checkActivation(input: {
   status: SprintStatus;
-  startsOn: IsoDate;
+  dates: SprintDates;
   today: IsoDate;
   anotherSprintIsActive: boolean;
   notesToCarry: number;
@@ -34,10 +84,10 @@ export function checkActivation(input: {
   if (input.anotherSprintIsActive) {
     return fail('another_sprint_active', 'Close the current sprint first.');
   }
-  if (input.today < input.startsOn) {
-    return fail('outside_sprint_dates', `This sprint can start on ${input.startsOn}.`);
+  if (input.today < input.dates.startsOn) {
+    return fail('outside_sprint_dates', `This sprint can start on ${input.dates.startsOn}.`);
   }
-  if (input.today > sprintEnd(input.startsOn)) {
+  if (input.today > sprintEnd(input.dates)) {
     return fail('outside_sprint_dates', 'This sprint has already ended. Move its dates first.');
   }
   if (input.notesToCarry > 0) {
@@ -49,14 +99,12 @@ export function checkActivation(input: {
   return capacity.ok ? ok({ status: 'active' }) : capacity;
 }
 
-export const isOverdueForClosing = (status: SprintStatus, startsOn: IsoDate, today: IsoDate) =>
-  status === 'active' && today > sprintEnd(startsOn);
+export const isOverdueForClosing = (status: SprintStatus, dates: SprintDates, today: IsoDate) =>
+  status === 'active' && today > sprintEnd(dates);
 
-export function freeGoalSlot(usedSlots: readonly number[]): Result<number> {
-  for (let slot = 1; slot <= MAX_SPRINT_GOALS; slot++) {
-    if (!usedSlots.includes(slot)) return ok(slot);
-  }
-  return fail('goal_limit', 'A sprint can have at most 3 goals.');
+export function freeGoalSlot(usedSlots: readonly number[], limit: number): Result<number> {
+  const slot = freeSlot(usedSlots, limit);
+  return slot === null ? tooManyGoals(limit, usedSlots.length + 1) : ok(slot);
 }
 
 export type CloseDecision = {

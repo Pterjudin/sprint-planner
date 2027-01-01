@@ -17,12 +17,12 @@ import {
 import { daysBetween, sprintEnd, todayIn, type IsoDate } from '@/domain/dates';
 import { isOverdueForClosing } from '@/domain/sprint';
 import { sortTodos } from '@/domain/todos';
-import { plannedMinutes } from './board';
+import { datesOf, plannedMinutes } from './board';
 import { hasYearGoal, isAnswering, loadChat, loadSpending } from './brainstorm';
 import { claudeSetup } from './claude';
 import { present } from './mutate';
 import { read } from './owner';
-import { loadDraft, loadDraftContext } from './planning';
+import { loadDraft, loadDraftContext, settingsOf } from './planning';
 
 /** One snapshot, so a page never mixes two states of the board. */
 const snapshot = <T>(
@@ -89,7 +89,7 @@ export const loadBoard = (which: 'current' | 'next') =>
     const todoLists = await loadTodos(tx, today);
     if (!sprint) return { today, todos: todoLists, board: null };
 
-    const startsOn = sprint.startsOn as IsoDate;
+    const dates = datesOf(sprint);
     return {
       today,
       todos: todoLists,
@@ -98,12 +98,10 @@ export const loadBoard = (which: 'current' | 'next') =>
           id: sprint.id,
           version: sprint.version,
           status: sprint.status as 'planned' | 'active',
-          startsOn,
-          endsOn: sprintEnd(startsOn),
-          day: daysBetween(startsOn, today) + 1,
-          overdue: isOverdueForClosing(sprint.status, startsOn, today),
-          availableMinutes: sprint.availableMinutes,
-          lifeAdminMinutes: sprint.lifeAdminMinutes,
+          ...settingsOf(sprint),
+          endsOn: sprintEnd(dates),
+          day: daysBetween(dates.startsOn, today) + 1,
+          overdue: isOverdueForClosing(sprint.status, dates, today),
           plannedMinutes: await plannedMinutes(tx, sprint.id),
         },
         otherSprint: active && planned ? (sprint === active ? 'next' : 'current') : null,
@@ -195,7 +193,7 @@ export const loadPlan = () =>
       context,
       planned: planned
         ? {
-            startsOn: planned.startsOn as IsoDate,
+            ...datesOf(planned),
             goals: await tx
               .select({ id: sprintGoals.id, title: sprintGoals.title })
               .from(sprintGoals)

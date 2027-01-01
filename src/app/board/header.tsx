@@ -12,7 +12,7 @@ import { ColumnsDialog, GoalDialog, SprintDialog } from './sprint-dialogs';
 export function BoardHeader({ board }: { board: BoardData }) {
   const { run, busy } = useChanges();
   const { sprint, goals } = board;
-  const [open, setOpen] = useState<'time' | 'columns' | null>(null);
+  const [open, setOpen] = useState<'sprint' | 'columns' | null>(null);
   const [goal, setGoal] = useState<BoardGoal | null>(null);
   const [met, setMet] = useState<string | null>(null);
   const active = sprint.status === 'active';
@@ -22,13 +22,14 @@ export function BoardHeader({ board }: { board: BoardData }) {
     ? 'Planned sprint'
     : sprint.overdue
       ? 'Time to close'
-      : `Day ${sprint.day} of 14`;
+      : `Day ${sprint.day} of ${sprint.weeks * 7}`;
 
   return (
     <header className="flex flex-wrap items-start gap-x-10 gap-y-5">
       <div>
         <h1 className="text-3xl leading-tight font-extrabold lg:text-[34px]">{heading}</h1>
-        <p>{formatSprint(sprint.startsOn)}</p>
+        {sprint.name && <p className="max-w-80 font-bold break-words">{sprint.name}</p>}
+        <p>{formatSprint(sprint)}</p>
         {board.otherSprint && (
           <Link
             className="inline-flex min-h-11 items-center underline underline-offset-4"
@@ -62,17 +63,17 @@ export function BoardHeader({ board }: { board: BoardData }) {
         <svg
           role="img"
           aria-label={`${formatMinutes(sprint.plannedMinutes)} planned of a ${formatMinutes(limit)} limit`}
-          className="h-3.5 w-full rounded-[3px] border border-white/40 bg-mat-deep"
+          className="h-3.5 w-full rounded-[3px] border border-on-mat/40 bg-mat-deep"
         >
           <rect
-            className="fill-note-yellow"
+            className="fill-meter"
             height="100%"
             width={`${limit === 0 ? 0 : (sprint.plannedMinutes / limit) * 100}%`}
           />
         </svg>
         <div className="flex gap-5">
-          <button className="btn-quiet" onClick={() => setOpen('time')}>
-            {active ? 'Change time' : 'Change time or dates'}
+          <button className="btn-quiet" onClick={() => setOpen('sprint')}>
+            Edit sprint
           </button>
           <button className="btn-quiet" onClick={() => setOpen('columns')}>
             Edit columns
@@ -82,7 +83,7 @@ export function BoardHeader({ board }: { board: BoardData }) {
       {!active && (
         <div className="flex flex-col gap-1">
           <button
-            className="btn bg-note-yellow text-ink"
+            className="btn bg-note-yellow text-sticky"
             disabled={busy || sprint.day < 1}
             onClick={() =>
               void run(startSprint, { sprintId: sprint.id, expectedVersion: sprint.version })
@@ -94,12 +95,12 @@ export function BoardHeader({ board }: { board: BoardData }) {
         </div>
       )}
       {sprint.overdue && (
-        <p className="basis-full rounded-md bg-white px-4 py-3 text-ink">
+        <p className="basis-full rounded-md bg-paper px-4 py-3 text-ink">
           This sprint ended on {formatDay(sprint.endsOn)}. It stays open until you close it.
         </p>
       )}
 
-      {open === 'time' && <SprintDialog board={board} onClose={() => setOpen(null)} />}
+      {open === 'sprint' && <SprintDialog board={board} onClose={() => setOpen(null)} />}
       {open === 'columns' && <ColumnsDialog board={board} onClose={() => setOpen(null)} />}
       {goal && (
         <GoalDialog
@@ -113,7 +114,7 @@ export function BoardHeader({ board }: { board: BoardData }) {
         <div className="fixed inset-0 z-20 flex items-center justify-center overflow-hidden bg-mat-deep/85 p-6">
           <div aria-hidden="true">
             {Array.from({ length: 12 }, (_, index) => (
-              <span key={index} className="scrap swatch" data-slot={(index % 3) + 1} />
+              <span key={index} className="scrap swatch" data-slot={(index % 6) + 1} />
             ))}
           </div>
           <div className="paper flex max-w-md flex-col items-start gap-4">

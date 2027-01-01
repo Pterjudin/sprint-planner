@@ -1,6 +1,6 @@
 # Sprint planner
 
-Self-hosted, single-owner app for personal goals in 2-week sprints. Next.js 16, React 19, TypeScript 6 strict, Postgres 17, Drizzle, Better Auth, Tailwind 4.
+Self-hosted, single-owner app for personal goals in sprints. Next.js 16, React 19, TypeScript 6 strict, Postgres 17, Drizzle, Better Auth, Tailwind 4.
 
 ## Commands
 
@@ -36,8 +36,12 @@ Self-hosted, single-owner app for personal goals in 2-week sprints. Next.js 16, 
 - Tests and CI never call the real API. Ask the owner before any paid call.
 - When `Turn` in `claude-prompt.ts` changes, update "What is sent" in the README and `chat.tsx`.
 - Dates are `YYYY-MM-DD` strings in the owner's timezone. Never do sprint arithmetic in hours.
-- Capacity: `planned * 100 <= (available - life admin) * 80`, in integer minutes.
+- Length, start day, name and limits belong to each sprint. Never assume 14 days, a Monday, or a limit of 3. Defaults are in `SPRINT_DEFAULTS`.
+- A limit can never drop below what the sprint already holds.
+- Capacity: `planned * 100 <= (available - life admin) * planned percent`, in integer minutes.
 - A note's `version` covers the note and its placement. Any change to either bumps it.
+- Colours come from the theme tokens in `globals.css`, which hold a light and a dark value. Sticky notes look the same in both.
+- During a drag dnd-kit animates notes. `Glide` animates every other move.
 - No inline `style` in server-rendered markup. The CSP blocks it.
 - Never log or return raw database errors. They contain row values.
 - Every refusal tells the owner why. No empty catch blocks.

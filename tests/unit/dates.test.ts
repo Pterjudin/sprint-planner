@@ -14,6 +14,7 @@ import {
 } from '@/domain/dates';
 
 const d = (value: string) => value as IsoDate;
+const sprint = (startsOn: string, weeks = 2) => ({ startsOn: d(startsOn), weeks });
 const anyDate = fc.integer({ min: -3650, max: 36500 }).map((n) => addDays(d('2027-01-01'), n));
 
 describe('calendar dates', () => {
@@ -27,10 +28,12 @@ describe('calendar dates', () => {
     expect(addDays(d('2027-02-28'), 1)).toBe('2027-03-01');
   });
 
-  it('runs a sprint from Monday to the second Sunday', () => {
-    expect(sprintEnd(d('2027-01-18'))).toBe('2027-01-31');
+  it('runs a sprint for whole weeks from any day', () => {
+    expect(sprintEnd(sprint('2027-01-18'))).toBe('2027-01-31');
     expect(isoWeekday(d('2027-01-18'))).toBe(1);
     expect(isoWeekday(d('2027-01-31'))).toBe(7);
+    expect(sprintEnd(sprint('2027-01-20', 1))).toBe('2027-01-26');
+    expect(sprintEnd(sprint('2027-01-20', 4))).toBe('2027-02-16');
   });
 
   it.each([
@@ -39,7 +42,7 @@ describe('calendar dates', () => {
     ['year end', '2027-12-20', '2028-01-02'],
     ['leap day', '2028-02-21', '2028-03-05'],
   ])('keeps 14 calendar days across %s', (_, start, end) => {
-    expect(sprintEnd(d(start))).toBe(end);
+    expect(sprintEnd(sprint(start))).toBe(end);
     expect(daysBetween(d(start), d(end))).toBe(13);
   });
 
@@ -60,13 +63,30 @@ describe('calendar dates', () => {
     expect(isTimezone('Mars/Olympus')).toBe(false);
   });
 
-  it('suggests the next free Monday', () => {
+  it('suggests the next free Monday for a first sprint', () => {
     expect(nextSprintStart(d('2027-01-01'), null)).toBe('2027-01-04');
     expect(nextSprintStart(d('2027-01-04'), null)).toBe('2027-01-04');
-    expect(nextSprintStart(d('2027-01-20'), d('2027-01-31'))).toBe('2027-02-01');
   });
 
-  it('always suggests a Monday within a week', async () => {
+  it('follows the last sprint at once, and keeps its weekday after a gap', () => {
+    expect(nextSprintStart(d('2027-01-20'), sprint('2027-01-18'))).toBe('2027-02-01');
+    expect(nextSprintStart(d('2027-01-20'), sprint('2027-01-16', 1))).toBe('2027-01-23');
+    expect(nextSprintStart(d('2027-03-01'), sprint('2027-01-16', 1))).toBe('2027-03-06');
+  });
+
+  it('never suggests a start inside the last sprint, or a different weekday', async () => {
+    const weeks = fc.integer({ min: 1, max: 4 });
+    await fc.assert(
+      fc.property(anyDate, anyDate, weeks, (today, startsOn, length) => {
+        const last = { startsOn, weeks: length };
+        const start = nextSprintStart(today, last);
+        expect(start > sprintEnd(last) && start >= today).toBe(true);
+        expect(isoWeekday(start)).toBe(isoWeekday(startsOn));
+      }),
+    );
+  });
+
+  it('always suggests a first Monday within a week', async () => {
     await fc.assert(
       fc.property(anyDate, (today) => {
         const start = nextSprintStart(today, null);
@@ -86,9 +106,10 @@ describe('calendar dates', () => {
   });
 
   it('links a sprint to either quarter it touches', () => {
-    const start = d('2027-12-20');
+    const start = sprint('2027-12-20');
     expect(sprintTouchesQuarter(start, { year: 2027, quarter: 4 })).toBe(true);
     expect(sprintTouchesQuarter(start, { year: 2028, quarter: 1 })).toBe(true);
     expect(sprintTouchesQuarter(start, { year: 2027, quarter: 1 })).toBe(false);
+    expect(sprintTouchesQuarter(sprint('2027-12-20', 1), { year: 2028, quarter: 1 })).toBe(false);
   });
 });

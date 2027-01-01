@@ -2,9 +2,17 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connect } from '@/db/client';
+import { SPRINT_DEFAULTS } from '@/domain/sprint';
 import { addNote } from '@/server/board';
 import { settleIdea, parkIdea } from '@/server/lists';
-import { abandonPlan, commitPlan, editHierarchy, editPlan, openPlan } from '@/server/planning';
+import {
+  abandonPlan,
+  commitPlan,
+  editHierarchy,
+  editPlan,
+  loadDraft,
+  openPlan,
+} from '@/server/planning';
 import { code, draftPlan, everything, ids, items, NOW, reset, run, START, value } from './planner';
 import { createTestDatabase, type TestDatabase } from './setup';
 
@@ -101,6 +109,35 @@ describe('committing a plan', () => {
     expect(await plan.commit()).toMatchObject({
       error: { code: 'over_capacity', details: { overMinutes: 1, limitMinutes: 119 } },
     });
+  });
+
+  it('commits a customised sprint, and the next plan starts from the same settings', async () => {
+    const custom = { name: 'Reset', weeks: 3, goalLimit: 4, doingLimit: 2, plannedPercent: 70 };
+    const plan = await draftPlan(t, ids(), 600, custom);
+    await value(plan.commit());
+    const { rows } = await t.owner.query(
+      `select name, weeks, goal_limit as "goalLimit", doing_limit as "doingLimit",
+         planned_percent as "plannedPercent", ends_on::text as "endsOn" from sprints`,
+    );
+    expect(rows).toEqual([{ ...custom, endsOn: '2027-02-07' }]);
+    await t.owner.query(`update sprints set status = 'active'`);
+    await value(run(t.app, openPlan, {}));
+    const draft = (
+      await t.owner.query<{ content: unknown }>(
+        'select content from draft_versions order by created_at desc limit 1',
+      )
+    ).rows[0]?.content;
+    expect(draft).toMatchObject({ ...custom, name: null, startsOn: '2027-02-08' });
+  });
+
+  it('still opens a draft saved before sprints could be customised', async () => {
+    const { id } = await value(run(t.app, openPlan, {}));
+    await t.owner.query(
+      `insert into draft_versions (session_id, number, cause, content) values ($1, 2, 'owner', $2)`,
+      [id, { startsOn: START, availableMinutes: 600, lifeAdminMinutes: 0, items: [] }],
+    );
+    const { draft } = await t.app.transaction((tx) => loadDraft(tx, id, 2));
+    expect(draft).toMatchObject({ ...SPRINT_DEFAULTS, startsOn: START, suggestions: [] });
   });
 
   it('places an existing backlog note instead of copying it', async () => {

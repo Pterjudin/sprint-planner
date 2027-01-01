@@ -14,6 +14,7 @@ const turn = (text: string): Turn => ({
       availableMinutes: 600,
       lifeAdminMinutes: 0,
       limitMinutes: 480,
+      goalLimit: 3,
       plannedMinutes: 0,
     },
     questionsLeft: 5,

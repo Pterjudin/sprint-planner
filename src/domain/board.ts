@@ -2,7 +2,6 @@ import { checkCapacity, type Hours } from './capacity';
 import { fail, ok, type Result } from './result';
 
 export type ColumnKind = 'this_sprint' | 'doing' | 'custom' | 'done';
-export const DOING_LIMIT = 3;
 export const MIN_ESTIMATE = 15;
 export const MAX_ESTIMATE = 240;
 export const MAX_COLUMN_NAME = 40;
@@ -46,12 +45,21 @@ export function checkEnterSprint(input: {
 
 export type Destination = ColumnKind | 'backlog';
 
+/** A lowered limit can leave high slots in use, so the count decides and not the slot number. */
+export function freeSlot(used: readonly number[], limit: number): number | null {
+  if (used.length >= limit) return null;
+  let slot = 1;
+  while (used.includes(slot)) slot++;
+  return slot;
+}
+
 /** Returns the Doing slot the note now holds, or null for any other column. */
 export function checkMove(input: {
   sprintActive: boolean;
   from: { kind: ColumnKind; doingSlot: number | null };
   to: Destination;
   usedDoingSlots: readonly number[];
+  doingLimit: number;
 }): Result<{ doingSlot: number | null; clearsBlocked: boolean }> {
   const { from, to } = input;
   if (!input.sprintActive) {
@@ -63,12 +71,15 @@ export function checkMove(input: {
   const clearsBlocked = to === 'done' || to === 'backlog';
   if (to !== 'doing') return ok({ doingSlot: null, clearsBlocked });
   if (from.kind === 'doing') return ok({ doingSlot: from.doingSlot, clearsBlocked });
-  for (let slot = 1; slot <= DOING_LIMIT; slot++) {
-    if (!input.usedDoingSlots.includes(slot)) return ok({ doingSlot: slot, clearsBlocked });
-  }
-  return fail('doing_full', 'Doing already has 3 notes. Finish or move one first.', {
-    limit: DOING_LIMIT,
-  });
+  const limit = input.doingLimit;
+  const doingSlot = freeSlot(input.usedDoingSlots, limit);
+  return doingSlot === null
+    ? fail(
+        'doing_full',
+        `Doing already has ${limit} ${limit === 1 ? 'note' : 'notes'}. Finish or move one first.`,
+        { limit },
+      )
+    : ok({ doingSlot, clearsBlocked });
 }
 
 export function checkEstimateChange(input: {

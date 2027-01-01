@@ -63,6 +63,3 @@ export const text = (form: FormData, name: string) => {
   return typeof value === 'string' ? value.trim() : '';
 };
 export const whole = (form: FormData, name: string) => Math.round(Number(text(form, name)));
-/** Hours are typed as decimals and stored as whole minutes. */
-export const hoursToMinutes = (form: FormData, name: string) =>
-  Math.round(Number(text(form, name)) * 60);

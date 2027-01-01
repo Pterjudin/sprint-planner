@@ -11,6 +11,7 @@ import {
   type DraftStatus,
 } from '@/domain/draft';
 import { applyProposal, type ProposedItem } from '@/domain/proposal';
+import { SPRINT_DEFAULTS } from '@/domain/sprint';
 import type { Result } from '@/domain/result';
 
 const note = (id: string, title = id, status: DraftStatus = 'accepted'): DraftItem => ({
@@ -32,6 +33,7 @@ const change = (ref: string, title = ref, parent = 'saved-goal'): ProposedItem =
   doneTest: 'Done',
 });
 const draft = (...items: DraftItem[]): Draft => ({
+  ...SPRINT_DEFAULTS,
   startsOn: '2027-01-18' as IsoDate,
   availableMinutes: 600,
   lifeAdminMinutes: 0,
@@ -43,7 +45,7 @@ const context: DraftContext = {
   yearGoalIds: ['saved-year'],
   outcomes: [{ id: 'saved-outcome', year: 2027, quarter: 1 }],
   planned: { goalIds: ['saved-goal'], outcomeIds: ['saved-outcome'], plannedMinutes: 0 },
-  otherStarts: [],
+  otherSprints: [],
   placeableNoteIds: [],
 };
 const apply = (changes: ProposedItem[], base: Draft, head = base) => {
