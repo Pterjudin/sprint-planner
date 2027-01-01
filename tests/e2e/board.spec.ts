@@ -470,6 +470,63 @@ test('notes slide to a new place and keep their tilt', async ({ page }) => {
   expect(await tilt('Practise with a tutor')).toBe(before);
 });
 
+test('a dropped note settles, and another can be dragged, before the save is answered', async ({
+  page,
+}) => {
+  // A slow device gives a late drag event time to arrive after the drop.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/*', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.continue();
+  });
+  const drag = async (title: string) => {
+    if (isPhone(page)) {
+      await show(page, 'Sprint');
+      await dragByTouch(page, grip(page, title), page.getByRole('tab', { name: /^Done/ }));
+    } else {
+      await dragByMouse(page, note(page, title), column(page, 'Done'));
+    }
+  };
+  // Each drag waits for its note to settle, which must not need the server.
+  await drag('Easy 2 km run');
+  await drag('Practise with a tutor');
+  answer();
+  await show(page, 'Done');
+  for (const title of ['Easy 2 km run', 'Practise with a tutor']) {
+    await expect(page.getByRole('button', { name: `Move ${title}` })).toBeEnabled();
+    await expect(column(page, 'Done').getByText(title)).toBeVisible();
+  }
+});
+
+test('drag styles are still allowed after a save and after changing page', async ({ page }) => {
+  await page.evaluate(() => {
+    const blocked: string[] = [];
+    document.addEventListener('securitypolicyviolation', (event) =>
+      blocked.push(event.violatedDirective),
+    );
+    Object.assign(window, { blocked });
+  });
+  const blocked = () => page.evaluate(() => (window as unknown as { blocked: string[] }).blocked);
+  const drag = async (title: string) => {
+    await show(page, 'Sprint');
+    await (isPhone(page)
+      ? dragByTouch(page, grip(page, title), page.getByRole('tab', { name: /^Done/ }))
+      : dragByMouse(page, note(page, title), column(page, 'Done')));
+    await show(page, 'Done');
+    await expect(page.getByRole('button', { name: `Move ${title}` })).toBeEnabled();
+  };
+  await drag('Easy 2 km run');
+  await drag('Practise with a tutor');
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await page.getByRole('link', { name: 'Board' }).click();
+  await drag('Write the listing text');
+  expect(await blocked()).toEqual([]);
+});
+
 test('notes do not slide when motion is reduced', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await show(page, 'Sprint');

@@ -1,4 +1,3 @@
-import { headers } from 'next/headers';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { requireOwner } from '@/server/owner';
@@ -31,12 +30,7 @@ async function BoardPage({ next, landing }: { next: boolean; landing: boolean })
     <div className="flex grow flex-col gap-5 lg:flex-row">
       <div className="flex min-w-0 grow flex-col gap-5">
         {board ? (
-          <Board
-            key={board.sprint.id}
-            board={board}
-            nonce={(await headers()).get('x-nonce') ?? ''}
-            landing={landing}
-          />
+          <Board key={board.sprint.id} board={board} landing={landing} />
         ) : !hasPast && !planning ? (
           <main className="py-2">
             <FirstSprint today={today} />
