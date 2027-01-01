@@ -8,12 +8,14 @@ docker run -d --rm --name planner-test-db -e POSTGRES_PASSWORD=postgres -p 127.0
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:integration
 ```
 
-Browser tests start two copies of the demo, one for desktop and one for phone, and remove them afterwards:
+Browser tests start four copies of the demo, two for desktop and two for phone, and remove them afterwards:
 
 ```sh
 pnpm exec playwright install chromium
 pnpm test:e2e
 ```
+
+In the demo, Claude's answers are scripted. Put `[timeout]`, `[overloaded]`, `[refused]`, `[truncated]`, `[invalid]`, `[rate_limited]`, `[unreachable]`, `[hostile]` or `[slow]` in a message to see that case.
 
 ## Rules
 
