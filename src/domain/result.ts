@@ -1,0 +1,44 @@
+export type DomainErrorCode =
+  | 'invalid_date'
+  | 'invalid_timezone'
+  | 'not_monday'
+  | 'sprint_overlap'
+  | 'sprint_not_planned'
+  | 'sprint_not_active'
+  | 'another_sprint_active'
+  | 'outside_sprint_dates'
+  | 'carry_unresolved'
+  | 'over_capacity'
+  | 'invalid_minutes'
+  | 'goal_limit'
+  | 'goal_undecided'
+  | 'note_not_ready'
+  | 'goal_not_in_sprint'
+  | 'doing_full'
+  | 'done_locked'
+  | 'note_undecided'
+  | 'decision_invalid'
+  | 'reason_required'
+  | 'column_name_invalid'
+  | 'column_fixed'
+  | 'column_not_empty'
+  | 'move_invalid';
+
+export type DomainError = {
+  code: DomainErrorCode;
+  message: string;
+  details?: Record<string, number | string | string[]>;
+};
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: DomainError };
+
+export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
+
+export const fail = (
+  code: DomainErrorCode,
+  message: string,
+  details?: DomainError['details'],
+): Result<never> => ({
+  ok: false,
+  error: details ? { code, message, details } : { code, message },
+});
