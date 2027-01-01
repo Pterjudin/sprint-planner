@@ -4,7 +4,7 @@ This puts the web app on Vercel and the database on Neon, both in London, on the
 
 Vercel's free plan (Hobby) is for personal, non-commercial use.
 
-You need Node 22, pnpm, the PostgreSQL 17 client tools (`pg_dump`), the [Vercel CLI](https://vercel.com/docs/cli) and accounts on GitHub, Neon and Vercel. Turn on two-factor sign-in for all three.
+You need Node 22, pnpm, the PostgreSQL client tools (`pg_dump`, the same version as the database or newer), the [Vercel CLI](https://vercel.com/docs/cli) and accounts on GitHub, Neon and Vercel. Turn on two-factor sign-in for all three.
 
 ## 1. Create the database
 
@@ -12,6 +12,13 @@ You need Node 22, pnpm, the PostgreSQL 17 client tools (`pg_dump`), the [Vercel 
 2. Open **Connect** and copy the **direct** address, with connection pooling off. This is `MIGRATION_DATABASE_URL`. It owns the database, so it never goes to Vercel.
 3. Make a password for the web app's own role: `openssl rand -hex 24`.
 4. Build `DATABASE_URL` from the **pooled** address, whose host contains `-pooler`. Replace the user with `planner_app` and the password with the new one.
+
+You can also create the database with Vercel's Neon integration. It gives you Postgres 18, which passes the same integration tests, but CI runs them on 17 only. Use `--no-connect`, because connecting puts the owner's address in your Vercel variables:
+
+```sh
+vercel integration add neon --name sprint-planner-db --billing-plan free_v3 \
+  --meta region=lhr1 --meta auth=false --no-connect
+```
 
 If you choose another region, change `regions` in `vercel.json` to the Vercel region nearest to it. A page makes several database queries, so distance between the two shows.
 
