@@ -1,7 +1,14 @@
 'use client';
 
 import { CollisionPriority } from '@dnd-kit/abstract';
-import { Accessibility, PointerSensor, KeyboardSensor, StyleInjector } from '@dnd-kit/dom';
+import {
+  Accessibility,
+  AutoScroller,
+  PointerSensor,
+  KeyboardSensor,
+  StyleInjector,
+  type DragDropManager,
+} from '@dnd-kit/dom';
 import { move } from '@dnd-kit/helpers';
 import {
   DragDropProvider,
@@ -113,8 +120,12 @@ export function Board({
     void send(note, to, { ...without, [to]: [...(without[to] ?? []), note.id] });
   };
 
-  function onDragOver(event: DragOverEvent) {
+  function onDragOver(event: DragOverEvent, manager: DragDropManager) {
     const target = event.operation.target;
+    // Near the top of a scrolled page, scrolling would pull the tab out from under the finger.
+    const scroller = manager.registry.plugins.get(AutoScroller);
+    if (target && String(target.id).startsWith(TAB)) scroller?.disable();
+    else scroller?.enable();
     // dnd-kit can report one more target while a dropped note settles. By then the move may
     // already be refused and undone, so a late report must not redo it.
     if (dragging.current && target && !String(target.id).startsWith(TAB)) {
@@ -124,8 +135,9 @@ export function Board({
     event.preventDefault();
   }
 
-  function onDragEnd(event: DragEndEvent) {
+  function onDragEnd(event: DragEndEvent, manager: DragDropManager) {
     dragging.current = false;
+    manager.registry.plugins.get(AutoScroller)?.enable();
     const { source, target } = event.operation;
     const note = source && notes.get(String(source.id));
     const next = latest.current ?? order;

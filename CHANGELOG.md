@@ -31,6 +31,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com) and [Semanti
 ### Fixed
 
 - On a phone, a message no longer covers the button that has to be pressed again
+- A note dragged to a column tab on a scrolled phone page reaches it, and the tab no longer slides away
 - A stranger's request to Claude is refused before its contents are read
 - Two quick changes in a row no longer conflict with each other
 - Notes slide to their new place instead of jumping, and no longer tilt the other way when others move

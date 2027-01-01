@@ -44,10 +44,9 @@ async function dragByMouse(page: Page, from: Locator, to: Locator) {
   await settled(page);
 }
 
-async function dragByTouch(page: Page, from: Locator, to: Locator) {
+async function dragByTouch(page: Page, from: Locator, to: Locator, { reached = '' } = {}) {
   const session = await page.context().newCDPSession(page);
   const start = await centre(from);
-  const end = await centre(to);
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
     session.send('Input.dispatchTouchEvent', {
       type,
@@ -56,15 +55,15 @@ async function dragByTouch(page: Page, from: Locator, to: Locator) {
   await send('touchStart', start.x, start.y);
   // A still finger for a moment starts a drag. Moving at once scrolls instead.
   await page.waitForTimeout(400);
-  for (let step = 1; step <= 20; step++) {
-    await send(
-      'touchMove',
-      start.x + ((end.x - start.x) * step) / 20,
-      start.y + ((end.y - start.y) * step) / 20,
-    );
+  // The page can scroll during a drag, and a person follows what they aim for.
+  for (let step = 1; step <= 26; step++) {
+    const end = await centre(to);
+    const part = Math.min(step, 20) / 20;
+    await send('touchMove', start.x + (end.x - start.x) * part, start.y + (end.y - start.y) * part);
     await page.waitForTimeout(16);
+    if (reached && (await to.getAttribute('class'))?.includes(reached)) break;
   }
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(reached ? 500 : 150);
   await send('touchEnd');
   await settled(page);
 }
@@ -173,6 +172,19 @@ test('a full Doing column refuses a fourth note and says why', async ({ page }) 
   await expect(column(page, 'This Sprint').getByText('Practise with a tutor')).toBeVisible();
   await show(page, 'Doing');
   await expect(column(page, 'Doing').getByText('3 of 3', { exact: true })).toBeVisible();
+});
+
+test('a note reaches a tab even when the page is scrolled down', async ({ page }) => {
+  test.skip(!isPhone(page), 'Only a phone shows the columns as tabs.');
+  await show(page, 'Sprint');
+  const tab = page.getByRole('tab', { name: /^Done/ });
+  const dragged = grip(page, 'Practise with a tutor');
+  await tab.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200);
+  // Once the tab lights up the finger rests on it, so it must not slide away.
+  await dragByTouch(page, dragged, tab, { reached: 'bg-note-yellow' });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await expect(column(page, 'Done').getByText('Practise with a tutor')).toBeVisible();
 });
 
 test('a stale tab is told about the change and shows the latest board', async ({
