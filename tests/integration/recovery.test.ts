@@ -1,14 +1,13 @@
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backUp, describeContents, eraseEverything, NOT_BACKED_UP, restore } from '@/db/recovery';
 import { closeSprint } from '@/server/close';
 import { EXPORTED, NOT_EXPORTED, writeExport } from '@/server/export';
 import { addTodo, parkIdea } from '@/server/lists';
 import { everything, reset, run, runningSprint, value } from './planner';
-import { createTestDatabase, errorOf, type TestDatabase } from './setup';
+import { createTestDatabase, errorOf, openPool, type TestDatabase } from './setup';
 
 let t: TestDatabase;
 let folder: string;
@@ -85,8 +84,8 @@ describe('backup and restore', () => {
 
     await emptyDatabase(async (ownerUrl, appUrl) => {
       await restore(ownerUrl, appUrl, file);
-      const owner = new pg.Pool({ connectionString: ownerUrl, max: 4 });
-      const app = new pg.Pool({ connectionString: appUrl, max: 1 });
+      const owner = openPool(ownerUrl, 4);
+      const app = openPool(appUrl, 1);
       try {
         const after = await everything({ ...t, owner });
         expect(without(after, NOT_BACKED_UP)).toEqual(without(before, NOT_BACKED_UP));
@@ -140,7 +139,7 @@ describe('backup and restore', () => {
     await writeFile(damaged, 'not a backup');
     await emptyDatabase(async (ownerUrl, appUrl) => {
       await expect(restore(ownerUrl, appUrl, damaged)).rejects.toThrow('pg_restore failed');
-      const owner = new pg.Pool({ connectionString: ownerUrl });
+      const owner = openPool(ownerUrl, 1);
       const { rows } = await owner.query(`select 1 from pg_tables where schemaname = 'public'`);
       await owner.end();
       expect(rows).toEqual([]);

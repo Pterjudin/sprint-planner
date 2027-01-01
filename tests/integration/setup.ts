@@ -15,6 +15,15 @@ export type TestDatabase = {
   drop: () => Promise<void>;
 };
 
+export function openPool(connectionString: string, max: number) {
+  const pool = new pg.Pool({ connectionString, max });
+  pool.on('error', (error: Error & { code?: string }) => {
+    // `drop database … with (force)` can outrun a closing socket.
+    if (error.code !== '57P01') throw error;
+  });
+  return pool;
+}
+
 /** A real database per test file, built by the same migration code as production. */
 export async function createTestDatabase(): Promise<TestDatabase> {
   const name = `planner_test_${randomBytes(6).toString('hex')}`;
@@ -29,14 +38,8 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   appUrl.password = randomBytes(12).toString('hex');
   await migrateDatabase(ownerUrl.href, appUrl.href);
 
-  const owner = new pg.Pool({ connectionString: ownerUrl.href, max: 4 });
-  const appPool = new pg.Pool({ connectionString: appUrl.href, max: 12 });
-  for (const pool of [owner, appPool]) {
-    pool.on('error', (error: Error & { code?: string }) => {
-      // `drop database … with (force)` can outrun a closing socket.
-      if (error.code !== '57P01') throw error;
-    });
-  }
+  const owner = openPool(ownerUrl.href, 4);
+  const appPool = openPool(appUrl.href, 12);
   return {
     app: connect(appPool),
     appPool,
