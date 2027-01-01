@@ -26,7 +26,13 @@ export type DraftNote = Item<
   }
 >;
 export type DraftItem = DraftYearGoal | DraftOutcome | DraftGoal | DraftNote;
-export type Draft = Hours & { startsOn: IsoDate; items: DraftItem[] };
+/** A change Claude proposes to an item the owner has already decided on or edited. */
+export type Suggestion = {
+  item: DraftItem;
+  /** The owner edited the item after Claude read it. */
+  clash: boolean;
+};
+export type Draft = Hours & { startsOn: IsoDate; items: DraftItem[]; suggestions: Suggestion[] };
 
 /** What is already in the planner. A draft may build on any of it. */
 export type DraftContext = {
@@ -45,6 +51,8 @@ export const KIND_NAMES: Record<DraftItem['kind'], string> = {
   goal: 'Sprint goal',
   note: 'Note',
 };
+
+export const PARENT_KINDS = { outcome: 'year_goal', goal: 'outcome', note: 'goal' } as const;
 
 export const parentOf = (item: DraftItem): string | null => {
   if (item.kind === 'outcome') return item.yearGoalId;
@@ -76,10 +84,11 @@ export function draftProblems(draft: Draft, context: DraftContext): DraftProblem
   }
 
   const undecided = draft.items.filter((item) => item.status === 'undecided');
-  if (undecided.length > 0) {
+  const waiting = [...undecided, ...draft.suggestions.map(({ item }) => item)];
+  if (waiting.length > 0) {
     add(
-      fail('draft_undecided', `Accept or reject every suggestion. ${undecided.length} left.`, {
-        itemIds: undecided.map((item) => item.id),
+      fail('draft_undecided', `Accept or reject every suggestion. ${waiting.length} left.`, {
+        itemIds: waiting.map((item) => item.id),
       }),
     );
   }
@@ -87,11 +96,12 @@ export function draftProblems(draft: Draft, context: DraftContext): DraftProblem
   const placed = new Set<string>();
   for (const item of accepted) {
     const parent = parentOf(item);
-    const parentKind = ({ outcome: 'year_goal', goal: 'outcome', note: 'goal' } as const)[
-      item.kind as 'outcome' | 'goal' | 'note'
-    ];
-    if (parent !== null && !known[parentKind].has(parent)) {
-      const needed = KIND_NAMES[parentKind].toLowerCase();
+    if (
+      item.kind !== 'year_goal' &&
+      parent !== null &&
+      !known[PARENT_KINDS[item.kind]].has(parent)
+    ) {
+      const needed = KIND_NAMES[PARENT_KINDS[item.kind]].toLowerCase();
       add(fail('draft_parent', `"${item.title}" needs an accepted ${needed}.`), item.id);
     }
     if (item.kind === 'note') {
@@ -152,6 +162,7 @@ export type DraftChange =
   | ({ type: 'sprint'; startsOn: IsoDate } & Hours)
   | { type: 'put'; item: DraftItem }
   | { type: 'decide'; itemId: string; status: DraftStatus }
+  | { type: 'revise'; itemId: string; accept: boolean }
   | { type: 'remove'; itemId: string };
 
 /** An item the owner writes or edits counts as accepted, because those are their words. */
@@ -169,7 +180,23 @@ export function changeDraft(draft: Draft, change: DraftChange): Result<Draft> {
     const items = current
       ? draft.items.map((other) => (other.id === item.id ? item : other))
       : [...draft.items, item];
-    return ok({ ...draft, items });
+    const suggestions = draft.suggestions.map((suggestion) =>
+      suggestion.item.id === item.id ? { ...suggestion, clash: true } : suggestion,
+    );
+    return ok({ ...draft, items, suggestions });
+  }
+  const withoutSuggestion = draft.suggestions.filter(({ item }) => item.id !== change.itemId);
+  if (change.type === 'revise') {
+    const suggestion = draft.suggestions.find(({ item }) => item.id === change.itemId);
+    if (!suggestion) return fail('note_unavailable', 'That suggestion is no longer in the draft.');
+    const revised: DraftItem = { ...suggestion.item, status: 'accepted' };
+    return ok({
+      ...draft,
+      items: change.accept
+        ? draft.items.map((item) => (item.id === revised.id ? revised : item))
+        : draft.items,
+      suggestions: withoutSuggestion,
+    });
   }
   const target = draft.items.find(({ id }) => id === change.itemId);
   if (!target) return fail('note_unavailable', 'That item is no longer in the draft.');
@@ -184,7 +211,11 @@ export function changeDraft(draft: Draft, change: DraftChange): Result<Draft> {
   const children = draft.items.filter((item) => parentOf(item) === target.id);
   return children.length > 0
     ? fail('draft_parent', `Remove or move what depends on "${target.title}" first.`)
-    : ok({ ...draft, items: draft.items.filter((item) => item.id !== target.id) });
+    : ok({
+        ...draft,
+        items: draft.items.filter((item) => item.id !== target.id),
+        suggestions: withoutSuggestion,
+      });
 }
 
 /** One line per difference, so the owner can see what a stale commit would have missed. */
@@ -204,6 +235,10 @@ export function describeDifference(from: Draft, to: Draft): string[] {
   }
   for (const item of from.items) {
     if (!to.items.some(({ id }) => id === item.id)) lines.push(`Removed: ${item.title}`);
+  }
+  for (const { item } of to.suggestions) {
+    const known = from.suggestions.some((old) => JSON.stringify(old.item) === JSON.stringify(item));
+    if (!known) lines.push(`Claude suggested a change to: ${item.title}`);
   }
   return lines;
 }

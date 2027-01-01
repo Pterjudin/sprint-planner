@@ -58,12 +58,18 @@ export const draftItem = z.discriminatedUnion('kind', [
 ]);
 
 const sprintFields = { startsOn: isoDate, availableMinutes: minutes, lifeAdminMinutes: minutes };
+const MAX_DRAFT_ITEMS = 100;
 export const draftContent = z.strictObject({
   ...sprintFields,
-  items: z.array(draftItem).max(100),
+  items: z.array(draftItem).max(MAX_DRAFT_ITEMS),
+  // Drafts saved before Claude could suggest changes do not have this field.
+  suggestions: z
+    .array(z.strictObject({ item: draftItem, clash: z.boolean() }))
+    .max(MAX_DRAFT_ITEMS)
+    .default([]),
 });
 
-const sessionInput = z.object({ sessionId: id, expectedVersion: z.int().positive() });
+export const sessionInput = z.object({ sessionId: id, expectedVersion: z.int().positive() });
 
 export async function loadDraft(tx: Transaction, sessionId: string, number: number) {
   const [version] = await tx
@@ -140,6 +146,7 @@ export async function openPlan(
     availableMinutes: latest?.availableMinutes ?? 0,
     lifeAdminMinutes: latest?.lifeAdminMinutes ?? 0,
     items: [],
+    suggestions: [],
   };
   const [session] = await tx.insert(planningSessions).values({ headVersion: 1 }).returning();
   await tx
@@ -155,7 +162,7 @@ export async function openPlan(
   return { id: present(session).id };
 }
 
-async function findOpen(tx: Transaction, input: z.output<typeof sessionInput>) {
+export async function findOpen(tx: Transaction, input: z.output<typeof sessionInput>) {
   const [session] = await tx
     .select()
     .from(planningSessions)
@@ -172,11 +179,27 @@ async function findOpen(tx: Transaction, input: z.output<typeof sessionInput>) {
   return { session, head };
 }
 
+export async function saveDraft(
+  tx: Transaction,
+  session: { id: string; headVersion: number },
+  cause: 'owner' | 'claude',
+  content: Draft,
+) {
+  const number = session.headVersion + 1;
+  await tx.insert(draftVersions).values({ sessionId: session.id, number, cause, content });
+  await tx
+    .update(planningSessions)
+    .set({ headVersion: number })
+    .where(eq(planningSessions.id, session.id));
+  return number;
+}
+
 export const editPlanInput = sessionInput.extend({
   change: z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('sprint'), ...sprintFields }),
     z.strictObject({ type: z.literal('put'), item: draftItem }),
     z.strictObject({ type: z.literal('decide'), itemId: id, status: base.status }),
+    z.strictObject({ type: z.literal('revise'), itemId: id, accept: z.boolean() }),
     z.strictObject({ type: z.literal('remove'), itemId: id }),
   ]),
 });
@@ -189,14 +212,7 @@ export async function editPlan(
   if (!draftContent.safeParse(draft).success) {
     reject({ code: 'invalid_input', message: 'A draft can hold at most 100 items.' });
   }
-  const number = session.headVersion + 1;
-  await tx
-    .insert(draftVersions)
-    .values({ sessionId: session.id, number, cause: 'owner', content: draft });
-  await tx
-    .update(planningSessions)
-    .set({ headVersion: number })
-    .where(eq(planningSessions.id, session.id));
+  const number = await saveDraft(tx, session, 'owner', draft);
   await audit({
     action: `plan_${input.change.type}`,
     entity: 'plan',

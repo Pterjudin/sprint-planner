@@ -27,7 +27,8 @@ export type DomainErrorCode =
   | 'draft_empty'
   | 'draft_undecided'
   | 'draft_parent'
-  | 'outcome_quarter';
+  | 'outcome_quarter'
+  | 'proposal_invalid';
 
 export type DomainError = {
   code: DomainErrorCode;
