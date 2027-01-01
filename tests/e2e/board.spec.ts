@@ -120,6 +120,9 @@ test('a note is moved with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(250);
   await page.keyboard.press('Escape');
+  // While a note settles, focus returns to its handle. Enter would then pick it up again.
+  await settled(page);
+  await expect(grip(page, 'Easy 2 km run')).toBeFocused();
   const titles = column(page, 'This Sprint').getByRole('heading', { level: 3 });
   await expect(titles.first()).toHaveText('Easy 2 km run');
 

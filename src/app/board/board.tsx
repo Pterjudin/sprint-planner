@@ -67,6 +67,7 @@ export function Board({
   );
   const latest = useRef<Order | null>(null);
   const dragging = useRef(false);
+  const held = useRef(false);
   if (seen !== board) {
     setSeen(board);
     setLanded([]);
@@ -120,12 +121,19 @@ export function Board({
     void send(note, to, { ...without, [to]: [...(without[to] ?? []), note.id] });
   };
 
+  /** Near the top of a scrolled page, scrolling would pull a tab out from under the finger. */
+  function holdPage(manager: DragDropManager, hold: boolean) {
+    const scroller = manager.registry.plugins.get(AutoScroller);
+    // Keyboard drags run with scrolling off. Only undo what this did.
+    if (!scroller || (hold ? scroller.disabled : !held.current)) return;
+    held.current = hold;
+    if (hold) scroller.disable();
+    else scroller.enable();
+  }
+
   function onDragOver(event: DragOverEvent, manager: DragDropManager) {
     const target = event.operation.target;
-    // Near the top of a scrolled page, scrolling would pull the tab out from under the finger.
-    const scroller = manager.registry.plugins.get(AutoScroller);
-    if (target && String(target.id).startsWith(TAB)) scroller?.disable();
-    else scroller?.enable();
+    holdPage(manager, target !== null && String(target.id).startsWith(TAB));
     // dnd-kit can report one more target while a dropped note settles. By then the move may
     // already be refused and undone, so a late report must not redo it.
     if (dragging.current && target && !String(target.id).startsWith(TAB)) {
@@ -137,7 +145,7 @@ export function Board({
 
   function onDragEnd(event: DragEndEvent, manager: DragDropManager) {
     dragging.current = false;
-    manager.registry.plugins.get(AutoScroller)?.enable();
+    holdPage(manager, false);
     const { source, target } = event.operation;
     const note = source && notes.get(String(source.id));
     const next = latest.current ?? order;
