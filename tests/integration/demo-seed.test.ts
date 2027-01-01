@@ -33,4 +33,8 @@ test('an empty planner becomes a demo, and seeding again is harmless', async () 
   expect((await database.owner.query('select id from auth_user')).rows).toEqual([
     { id: 'demo-owner' },
   ]);
+  const { rows } = await database.owner.query(
+    `select status, (select count(*)::int from sprint_notes) as notes from sprints`,
+  );
+  expect(rows).toEqual([{ status: 'active', notes: 10 }]);
 });

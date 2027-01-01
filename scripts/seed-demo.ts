@@ -1,7 +1,6 @@
 import pg from 'pg';
+import { addDemoData } from './demo-data';
 
-// Phase 2 adds demo goals and notes. Until then this only marks the database as a demo,
-// which the demo login requires.
 const ownerId = process.env.OWNER_GITHUB_ID;
 if (!ownerId) throw new Error('Set OWNER_GITHUB_ID to the demo owner.');
 
@@ -24,6 +23,8 @@ try {
      values ('demo-account', $1, 'github', 'demo-owner') on conflict do nothing`,
     [ownerId],
   );
+  const sprints = await client.query('select 1 from sprints limit 1');
+  if (sprints.rowCount === 0) await addDemoData(client);
   await client.query('commit');
   console.log('Demo database ready.');
 } finally {
