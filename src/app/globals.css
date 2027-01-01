@@ -5,17 +5,307 @@
   --color-mat: #17493f;
   --color-mat-deep: #0f352e;
   --color-ink: #1d2321;
+  --color-ink-soft: #4b5551;
+  --color-alarm: #a3260f;
+  --color-note-plain: #f4f1e6;
   --color-note-yellow: #ffd84d;
   --color-note-coral: #ff9d80;
   --color-note-blue: #9fd3ff;
 }
 
-body {
-  background: var(--color-mat);
-  color: white;
+@layer base {
+  body {
+    background: var(--color-mat);
+    color: white;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid white;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-ink);
+  }
+  .paper :focus-visible,
+  .note :focus-visible,
+  .sheet :focus-visible,
+  .notice :focus-visible {
+    outline-color: #1d4ed8;
+    box-shadow: none;
+  }
+  dialog input:not([type='checkbox']),
+  dialog select,
+  dialog textarea,
+  .paper input:not([type='checkbox']),
+  .paper select {
+    min-height: 44px;
+    width: 100%;
+    border: 1px solid var(--color-ink-soft);
+    border-radius: 6px;
+    background: white;
+    padding: 8px 12px;
+    font-size: 16px;
+  }
+  input[type='checkbox'] {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    accent-color: var(--color-mat);
+  }
 }
 
-:focus-visible {
-  outline: 3px solid white;
-  outline-offset: 3px;
+@layer components {
+  .mat {
+    background-image:
+      linear-gradient(#ffffff12 1px, transparent 1px),
+      linear-gradient(90deg, #ffffff12 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  .btn,
+  .btn-main,
+  .btn-line {
+    min-height: 44px;
+    border-radius: 6px;
+    padding: 8px 18px;
+    font-weight: 700;
+    text-align: center;
+  }
+  .btn:disabled,
+  .btn-main:disabled,
+  .btn-line:disabled {
+    opacity: 0.75;
+  }
+  .btn-quiet:disabled {
+    opacity: 0.5;
+  }
+  .btn-main {
+    background: var(--color-mat);
+    color: white;
+  }
+  .btn-line {
+    border: 1px solid currentColor;
+  }
+  .btn-quiet {
+    min-height: 44px;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  .sheet {
+    margin: auto;
+    width: min(520px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    border-radius: 6px;
+    background: white;
+    padding: 20px;
+    color: var(--color-ink);
+  }
+  .sheet[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .sheet::backdrop {
+    background: #0009;
+  }
+  .paper {
+    border-radius: 4px;
+    background: white;
+    padding: 18px;
+    color: var(--color-ink);
+    box-shadow: 0 12px 18px -10px #000a;
+  }
+  .notice {
+    position: fixed;
+    inset: auto 0 88px;
+    margin-inline: auto;
+    width: min(560px, calc(100vw - 24px));
+    border: 2px solid var(--color-alarm);
+    border-radius: 6px;
+    background: white;
+    padding: 8px 16px;
+    color: var(--color-ink);
+  }
+  .notice:popover-open {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+  }
+  .notice span {
+    flex: 1 1 220px;
+  }
+  .main-nav {
+    display: flex;
+    gap: 4px;
+  }
+  .main-nav a {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    padding: 0 14px;
+    font-weight: 650;
+  }
+  .main-nav a[aria-current] {
+    background: var(--color-note-yellow);
+    color: var(--color-ink);
+  }
+  @media (width < 64rem) {
+    .main-nav {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 10;
+      background: var(--color-mat-deep);
+      padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+    }
+    .main-nav a {
+      flex: 1;
+      padding: 0 4px;
+    }
+  }
+  .note {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-radius: 2px 2px 14px 2px;
+    background: var(--color-note-plain);
+    padding: 10px 12px 4px;
+    color: var(--color-ink);
+    box-shadow:
+      0 1px 0 #0002,
+      0 10px 14px -8px #000a;
+    transform: rotate(-0.8deg);
+    touch-action: manipulation;
+  }
+  .note:nth-child(3n + 2) {
+    transform: rotate(0.7deg);
+  }
+  .note:nth-child(3n) {
+    transform: rotate(-0.3deg);
+  }
+  .note[data-slot='1'],
+  .swatch[data-slot='1'] {
+    background: var(--color-note-yellow);
+  }
+  .note[data-slot='2'],
+  .swatch[data-slot='2'] {
+    background: var(--color-note-coral);
+  }
+  .note[data-slot='3'],
+  .swatch[data-slot='3'] {
+    background: var(--color-note-blue);
+  }
+  .note[data-dragging='true'] {
+    box-shadow: 0 22px 24px -10px #000c;
+  }
+  .grip {
+    flex: none;
+    width: 32px;
+    min-height: 44px;
+    margin: -10px -12px 0 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  .swatch {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 1px 1px 5px 1px;
+  }
+  .scrap {
+    position: absolute;
+    top: -40px;
+    width: 18px;
+    height: 24px;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing .note {
+    animation: land 420ms cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards;
+  }
+  .landing .note:nth-child(2) {
+    animation-delay: 70ms;
+  }
+  .landing .note:nth-child(3) {
+    animation-delay: 140ms;
+  }
+  .landing .note:nth-child(n + 4) {
+    animation-delay: 210ms;
+  }
+  .scrap {
+    animation: scrap 2.4s ease-in forwards;
+  }
+  .scrap:nth-child(1) {
+    left: 6%;
+    animation-delay: 0ms;
+  }
+  .scrap:nth-child(2) {
+    left: 15%;
+    animation-delay: 260ms;
+  }
+  .scrap:nth-child(3) {
+    left: 24%;
+    animation-delay: 90ms;
+  }
+  .scrap:nth-child(4) {
+    left: 33%;
+    animation-delay: 420ms;
+  }
+  .scrap:nth-child(5) {
+    left: 42%;
+    animation-delay: 40ms;
+  }
+  .scrap:nth-child(6) {
+    left: 51%;
+    animation-delay: 310ms;
+  }
+  .scrap:nth-child(7) {
+    left: 60%;
+    animation-delay: 150ms;
+  }
+  .scrap:nth-child(8) {
+    left: 69%;
+    animation-delay: 480ms;
+  }
+  .scrap:nth-child(9) {
+    left: 78%;
+    animation-delay: 200ms;
+  }
+  .scrap:nth-child(10) {
+    left: 87%;
+    animation-delay: 60ms;
+  }
+  .scrap:nth-child(11) {
+    left: 94%;
+    animation-delay: 360ms;
+  }
+  .scrap:nth-child(12) {
+    left: 48%;
+    animation-delay: 560ms;
+  }
+}
+
+@keyframes land {
+  from {
+    opacity: 0;
+    translate: 0 -48px;
+  }
+}
+@keyframes scrap {
+  0% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 1;
+    translate: 24px 105vh;
+    rotate: 520deg;
+  }
 }

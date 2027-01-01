@@ -38,6 +38,12 @@ export function must<T>(result: Result<T>): T {
   return result.ok ? result.value : reject(result.error);
 }
 
+/** For a row the database has just returned. Missing means a bug, so nothing is saved. */
+export function present<T>(row: T | undefined): T {
+  if (row === undefined) throw new Error('The database returned no row.');
+  return row;
+}
+
 export function checkVersion(expected: number, latest: { version: number }) {
   if (expected !== latest.version) {
     reject({ code: 'conflict', message: 'This changed somewhere else.', latest });
@@ -151,7 +157,7 @@ export async function mutate<T extends Json>(
     return {
       ok: false,
       error:
-        described.errorCode === '23505' || described.errorCode === '23514'
+        described.errorCode && ['23505', '23514', '23P01'].includes(described.errorCode)
           ? { code: 'limit_reached', message: 'That would break a planner limit. Nothing changed.' }
           : { code: 'unavailable', message: 'Nothing was saved. Try again in a moment.' },
     };

@@ -31,8 +31,8 @@ async function place(
   return one(
     q,
     `insert into sprint_notes
-       (note_id, sprint_id, goal_id, column_id, column_kind, doing_slot, estimate_minutes, done_test)
-     values ($1, $2, $3, $4, $5, $6, $7, 'Done') returning id`,
+       (note_id, sprint_id, goal_id, column_id, column_kind, doing_slot, estimate_minutes, done_test, title)
+     values ($1, $2, $3, $4, $5, $6, $7, 'Done', 'Note') returning id`,
     [await addNote(), sprint, goal, column[kind], kind, slot, minutes],
   );
 }
@@ -172,8 +172,8 @@ describe('limits', () => {
         errorOf(
           t.appPool.query(
             `insert into sprint_notes
-               (note_id, sprint_id, goal_id, column_id, column_kind, estimate_minutes, done_test)
-             values ($1, $2, $3, $4, 'this_sprint', 15, 'Done')`,
+               (note_id, sprint_id, goal_id, column_id, column_kind, estimate_minutes, done_test, title)
+             values ($1, $2, $3, $4, 'this_sprint', 15, 'Done', 'Note')`,
             [noteId, sprint, goal, column.this_sprint],
           ),
         ),
@@ -195,8 +195,8 @@ describe('placements and columns', () => {
       await errorOf(
         t.appPool.query(
           `insert into sprint_notes
-             (note_id, sprint_id, goal_id, column_id, column_kind, estimate_minutes, done_test)
-           values ($1, $2, $3, $4, 'this_sprint', 15, 'Done')`,
+             (note_id, sprint_id, goal_id, column_id, column_kind, estimate_minutes, done_test, title)
+           values ($1, $2, $3, $4, 'this_sprint', 15, 'Done', 'Note')`,
           [await addNote(), other, goal, column.this_sprint],
         ),
       ),

@@ -196,6 +196,8 @@ export const sprintNotes = pgTable(
     }).notNull(),
     doingSlot: smallint('doing_slot'),
     position: integer('position').notNull().default(0),
+    // Copied from the note, so a later rename cannot change a closed sprint.
+    title: text('title').notNull(),
     estimateMinutes: integer('estimate_minutes').notNull(),
     doneTest: text('done_test').notNull(),
     blockedReason: text('blocked_reason'),
@@ -216,6 +218,7 @@ export const sprintNotes = pgTable(
       foreignColumns: [boardColumns.id, boardColumns.kind],
     }),
     check('sprint_notes_estimate', sql`${t.estimateMinutes} between 15 and 240`),
+    check('sprint_notes_title', filled(t.title)),
     check('sprint_notes_done_test', filled(t.doneTest)),
     check('sprint_notes_blocked', sql`${t.blockedReason} is null or ${filled(t.blockedReason)}`),
     check(

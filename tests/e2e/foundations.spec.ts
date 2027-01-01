@@ -1,16 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Open the demo' }).click();
-  await expect(page.getByRole('heading', { name: 'No sprint yet' })).toBeVisible();
-}
+import type { Page } from '@playwright/test';
+import { expect, signIn, test } from './demo';
 
 const violations = async (page: Page) => (await new AxeBuilder({ page }).analyze()).violations;
 
 test('signed-out visitors only ever reach sign-in', async ({ page, request }) => {
-  for (const path of ['/', '/settings']) {
+  for (const path of ['/', '/plan', '/todos', '/settings']) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/sign-in$/);
     const response = await request.get(path, { maxRedirects: 0 });
@@ -72,12 +67,14 @@ test('a lost connection shows an error, never a false success', async ({ page })
 test('a failed sign-out says so', async ({ page }) => {
   await signIn(page);
   await page.route('**/api/auth/sign-out', (route) => route.abort());
+  await page.goto('/settings');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByText('You are still signed in. Try again.')).toBeVisible();
 });
 
 test('sign-out ends the session', async ({ page }) => {
   await signIn(page);
+  await page.goto('/settings');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
   await page.goto('/settings');

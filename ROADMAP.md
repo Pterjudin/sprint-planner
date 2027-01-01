@@ -3,7 +3,7 @@
 ## v0.1
 
 - [x] Foundations: sign-in, schema, domain rules, history, CI
-- [ ] Board: planning, drag by mouse and touch, keyboard moves, custom columns, parking lot, to-dos
+- [x] Board: planning, drag by mouse and touch, keyboard moves, custom columns, parking lot, to-dos
 - [ ] Brainstorm with Claude
 - [ ] Sprint close, backup, export, deployment guide
 
