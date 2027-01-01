@@ -1,29 +1,57 @@
+import { headers } from 'next/headers';
 import Link from 'next/link';
-import { db } from '@/db/client';
-import { planner } from '@/db/schema';
-import { nextSprintStart, sprintEnd, todayIn } from '@/domain/dates';
-import { read, requireOwner } from '@/server/owner';
-import { SignOutButton } from './sign-out-button';
+import { Suspense } from 'react';
+import { requireOwner } from '@/server/owner';
+import { loadBoard } from '@/server/views';
+import { Board } from './board/board';
+import { TodoPanel } from './todos/todo-panel';
+import { Loading } from './ui/loading';
+import { Shell } from './ui/shell';
 
-export default async function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ sprint?: string; landed?: string }>;
+}) {
   await requireOwner();
-  const settings = await read('home', async () => (await db().select().from(planner))[0]);
-  const today = todayIn(settings?.timezone ?? 'Europe/London', new Date());
-  const start = nextSprintStart(today, null);
-
+  const { sprint, landed } = await searchParams;
   return (
-    <main className="mx-auto flex max-w-xl flex-col gap-6 px-4 py-12">
-      <h1 className="text-3xl font-bold">No sprint yet</h1>
-      <p>
-        Your next sprint can run from {start} to {sprintEnd(start)}. Planning arrives in the next
-        release step.
-      </p>
-      <nav className="flex gap-3">
-        <Link className="rounded-md bg-white px-5 py-3 font-bold text-ink" href="/settings">
-          Settings
-        </Link>
-        <SignOutButton />
-      </nav>
-    </main>
+    <Shell current="Board">
+      <Suspense fallback={<Loading />}>
+        <BoardPage next={sprint === 'next'} landing={landed !== undefined} />
+      </Suspense>
+    </Shell>
+  );
+}
+
+async function BoardPage({ next, landing }: { next: boolean; landing: boolean }) {
+  const { today, todos, board } = await loadBoard(next ? 'next' : 'current');
+  return (
+    <div className="flex grow flex-col gap-5 lg:flex-row">
+      <div className="flex min-w-0 grow flex-col gap-5">
+        {board ? (
+          <Board
+            key={board.sprint.id}
+            board={board}
+            nonce={(await headers()).get('x-nonce') ?? ''}
+            landing={landing}
+          />
+        ) : (
+          <main className="flex max-w-xl flex-col items-start gap-4 py-6">
+            <h1 className="text-3xl font-extrabold">No sprint yet</h1>
+            <p>
+              Pick up to three goals for the next two weeks, break them into notes, and commit. The
+              board appears here.
+            </p>
+            <Link className="btn flex items-center bg-note-yellow text-ink" href="/plan">
+              Plan a sprint
+            </Link>
+          </main>
+        )}
+      </div>
+      <aside className="hidden w-72 flex-none lg:block">
+        <TodoPanel todos={todos} today={today} />
+      </aside>
+    </div>
   );
 }

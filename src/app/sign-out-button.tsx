@@ -11,7 +11,7 @@ export function SignOutButton() {
     <>
       <button
         type="button"
-        className="rounded-md border border-white/60 px-5 py-3 font-bold"
+        className="btn-quiet"
         onClick={async () => {
           try {
             await postAuth('sign-out');
