@@ -9,6 +9,8 @@ export default defineConfig({
   retries: 0,
   // One database holds one planner, so parallel tests would be each other's conflicting tab.
   workers: 1,
+  // Lets --shard divide single tests, not whole files.
+  fullyParallel: true,
   reporter: 'list',
   use: { baseURL, trace: 'retain-on-failure' },
   projects: [
