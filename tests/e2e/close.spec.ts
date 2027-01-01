@@ -61,6 +61,7 @@ test('an ended sprint is closed, its note is carried, and a second carry needs a
   await expect(page.getByRole('heading', { name: 'Past sprints' })).toBeVisible();
   const past = page.getByRole('article');
   await expect(past.getByText('1 of 3')).toBeVisible();
+  await expect(past.getByText('Not recorded')).toBeVisible();
   await expect(past.getByText('3 notes, 3 h 45 min')).toBeVisible();
   await expect(past.getByText('I planned two evenings I did not have')).toBeVisible();
   await past.getByText('Plan against result').click();
@@ -115,6 +116,7 @@ test('an ended sprint is closed, its note is carried, and a second carry needs a
   await page.getByText('Plan against result').first().click();
   await expect(page.getByText('Carried again because: The path was icy')).toBeVisible();
   await expect(page.getByText('1 note, 30 min')).toBeVisible();
+  await expect(page.getByText('added after the plan')).toBeHidden();
 });
 
 test('a close from a stale tab is refused, keeps the answers and can be sent again', async ({

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { sprintEnd } from '@/domain/dates';
 import { formatMinutes, formatSprint } from '@/domain/format';
 import { requireOwner } from '@/server/owner';
 import { loadPast, type PastSprint } from '@/server/views';
@@ -25,8 +26,10 @@ const OUTCOMES: Record<string, string> = {
   dropped: 'Dropped',
 };
 
-const amount = ({ notes, minutes }: PastSprint['planned']) =>
-  `${notes} ${notes === 1 ? 'note' : 'notes'}, ${formatMinutes(minutes)}`;
+const amount = ({ notes, minutes }: PastSprint['finished']) =>
+  notes === 0
+    ? 'No notes'
+    : `${notes} ${notes === 1 ? 'note' : 'notes'}, ${formatMinutes(minutes)}`;
 
 async function PastSprints() {
   const past = await loadPast();
@@ -49,7 +52,7 @@ async function PastSprints() {
 function PastSprintCard({ sprint }: { sprint: PastSprint }) {
   const { review, planned, finished } = sprint;
   const met = sprint.goals.filter((goal) => goal.met).length;
-  const dates = `${formatSprint(sprint)} ${sprint.startsOn.slice(0, 4)}`;
+  const dates = `${formatSprint(sprint)} ${sprintEnd(sprint).slice(0, 4)}`;
   return (
     <article className="paper flex flex-col gap-4">
       <div>
@@ -65,11 +68,11 @@ function PastSprintCard({ sprint }: { sprint: PastSprint }) {
         </div>
         <div>
           <dt className="text-ink-soft">Committed plan</dt>
-          <dd className="font-bold">{planned.notes > 0 ? amount(planned) : 'No notes'}</dd>
+          <dd className="font-bold">{planned ? amount(planned) : 'Not recorded'}</dd>
         </div>
         <div>
           <dt className="text-ink-soft">Finished</dt>
-          <dd className="font-bold">{finished.notes > 0 ? amount(finished) : 'No notes'}</dd>
+          <dd className="font-bold">{amount(finished)}</dd>
         </div>
       </dl>
       <ul aria-label="Goals" className="flex flex-col gap-1">
@@ -110,10 +113,11 @@ function PastSprintCard({ sprint }: { sprint: PastSprint }) {
                 </p>
                 <p className="text-sm text-ink-soft">
                   {formatMinutes(note.minutes)}
-                  {note.plannedMinutes === null
-                    ? ', added after the plan'
-                    : note.plannedMinutes !== note.minutes &&
-                      `, planned as ${formatMinutes(note.plannedMinutes)}`}
+                  {planned &&
+                    (note.plannedMinutes === null
+                      ? ', added after the plan'
+                      : note.plannedMinutes !== note.minutes &&
+                        `, planned as ${formatMinutes(note.plannedMinutes)}`)}
                   {note.carryReason && `. Carried again because: ${note.carryReason}`}
                 </p>
               </li>

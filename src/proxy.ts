@@ -25,4 +25,7 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/((?!_next/static|_next/image|icon.svg).*)'] };
+// The two JSON routes need no page policy, and a proxy would read a stranger's whole request first.
+export const config = {
+  matcher: ['/((?!_next/static|_next/image|icon.svg|api/brainstorm|api/export).*)'],
+};

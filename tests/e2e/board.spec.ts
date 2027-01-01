@@ -242,6 +242,28 @@ test('a backlog note needs a goal, an estimate and a test before it joins', asyn
   await expect(column(page, 'This Sprint').getByText('Compare print paper samples')).toBeVisible();
 });
 
+test('a note takes the colour picked for it, or its goal’s colour', async ({ page }) => {
+  await show(page, 'Backlog');
+  await column(page, 'Backlog').getByRole('button', { name: 'Add a note' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Same as goal')).toBeChecked();
+  await dialog.getByLabel('Title').fill('Stretch for ten minutes');
+  await dialog.getByLabel('Sprint goal').selectOption({ label: 'Run 3 km without stopping' });
+  await dialog.getByLabel('Estimate in minutes').fill('15');
+  await dialog.getByLabel('How will you know').fill('Logged');
+  await dialog.getByLabel('Pink').check();
+  await dialog.getByRole('button', { name: 'Save note' }).click();
+  await expect(dialog).toBeHidden();
+  await show(page, 'Sprint');
+  await expect(note(page, 'Stretch for ten minutes')).toHaveAttribute('data-slot', '6');
+  await expect(note(page, 'Easy 2 km run')).toHaveAttribute('data-slot', '1');
+  await page.getByRole('button', { name: 'Stretch for ten minutes', exact: true }).click();
+  await expect(dialog.getByLabel('Pink')).toBeChecked();
+  await dialog.getByLabel('Same as goal').check();
+  await dialog.getByRole('button', { name: 'Save note' }).click();
+  await expect(note(page, 'Stretch for ten minutes')).toHaveAttribute('data-slot', '1');
+});
+
 test('a custom column is added, used, and kept while it holds a note', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit columns' }).click();
   const dialog = page.getByRole('dialog');

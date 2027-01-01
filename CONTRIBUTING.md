@@ -2,6 +2,8 @@
 
 ## Set up
 
+You need Node 22, pnpm, Docker and the PostgreSQL 17 client tools, which the backup tests run.
+
 ```sh
 pnpm install
 docker run -d --rm --name planner-test-db -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:54329:5432 postgres:17-alpine

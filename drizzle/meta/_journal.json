@@ -36,6 +36,13 @@
       "when": 1798829230067,
       "tag": "0004_close_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798829915542,
+      "tag": "0005_note_color",
+      "breakpoints": true
     }
   ]
 }

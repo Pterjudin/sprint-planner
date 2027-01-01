@@ -76,6 +76,7 @@ const looseNotes = (tx: Transaction) =>
       title: notes.title,
       estimateMinutes: notes.estimateMinutes,
       doneTest: notes.doneTest,
+      color: notes.color,
       toCarry: eq(notes.state, 'to_carry').mapWith(Boolean),
     })
     .from(notes)
@@ -147,6 +148,7 @@ export const loadBoard = (which: 'current' | 'next') =>
             title: sprintNotes.title,
             estimateMinutes: sprintNotes.estimateMinutes,
             doneTest: sprintNotes.doneTest,
+            color: notes.color,
             goalId: sprintNotes.goalId,
             columnId: sprintNotes.columnId,
             blockedReason: sprintNotes.blockedReason,
@@ -339,7 +341,7 @@ export const loadPast = () =>
         id: sprint.id,
         name: sprint.name,
         ...datesOf(sprint),
-        planned,
+        planned: drafts.length > 0 ? planned : null,
         finished,
         goals: mine(goals).map(({ id, slot, title, met }) => ({ id, slot, title, met })),
         notes: results.map((note) => ({

@@ -6,6 +6,8 @@ Please report problems privately through [GitHub security advisories](https://gi
 
 - Only one GitHub account can sign in, matched by its numeric ID. This is checked at sign-in, when a session is created and on every request.
 - The web app uses a database role that cannot edit history, delete planner records or change tables.
+- Backups leave out sign-in sessions, and only your user can read the files. They are not encrypted.
+- Only the migration password can erase history. The web app never has it.
 - Logs hold request IDs, action names and error codes. They never hold goal text, chat or secrets.
 
 ## What it cannot protect

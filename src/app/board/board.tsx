@@ -364,7 +364,7 @@ function NoteCard({
       ref={ref}
       className="note"
       data-note={note.id}
-      data-slot={goal?.slot}
+      data-slot={note.color ?? goal?.slot}
       data-tilt={parseInt(note.id.slice(-2), 16) % 3}
       data-dragging={isDragging}
     >

@@ -154,6 +154,7 @@ describe('committing a plan', () => {
         title: 'Old idea',
         estimateMinutes: null,
         doneTest: null,
+        color: 5,
         goalId: null,
       }),
     );
