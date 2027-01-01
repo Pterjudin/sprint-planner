@@ -48,6 +48,8 @@ export function Board({
   // What the owner sees while a move is being dragged or saved.
   const [draft, setDraft] = useState<Order | null>(null);
   const [saving, setSaving] = useState<string[]>([]);
+  // Saved, but the board on screen still has the old version.
+  const [landed, setLanded] = useState<string[]>([]);
   const [seen, setSeen] = useState(board);
   const [open, setOpen] = useState<Open>(null);
   const [tab, setTab] = useState(
@@ -59,6 +61,7 @@ export function Board({
   const dragging = useRef(false);
   if (seen !== board) {
     setSeen(board);
+    setLanded([]);
     if (saving.length === 0) setDraft(null);
   }
 
@@ -97,7 +100,8 @@ export function Board({
             beforeNoteId: column[column.indexOf(note.id) + 1] ?? null,
           });
     setSaving((all) => all.filter((id) => id !== note.id));
-    if (!ok) show(null);
+    if (ok) setLanded((all) => [...all, note.id]);
+    else show(null);
   }
 
   const moveTo = (note: AnyNote, to: string) => {
@@ -217,7 +221,7 @@ export function Board({
                           board={board}
                           column={id}
                           index={index}
-                          disabled={!online || saving.includes(noteId)}
+                          disabled={!online || saving.includes(noteId) || landed.includes(noteId)}
                           onOpen={(action) => setOpen({ kind: action, note })}
                         />
                       )

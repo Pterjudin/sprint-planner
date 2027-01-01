@@ -1,7 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { NUDGE_AFTER_MS } from '@/domain/brainstorm';
 import { capacityLimit } from '@/domain/capacity';
 import type { IsoDate } from '@/domain/dates';
 import {
@@ -13,6 +14,7 @@ import {
   type Draft,
   type DraftChange,
   type DraftItem,
+  type Suggestion,
 } from '@/domain/draft';
 import { formatMinutes, formatSprint } from '@/domain/format';
 import type { PlanPage } from '@/server/views';
@@ -20,6 +22,7 @@ import { abandonPlan, commitPlan, editPlan, openPlan, settleIdea } from '../acti
 import { HoursFields } from '../board/sprint-dialogs';
 import { useChanges } from '../ui/changes';
 import { Dialog, Field, hoursToMinutes, text } from '../ui/dialog';
+import { Chat } from './chat';
 import { GoalList } from './goal-list';
 import { ItemDialog, type Choice, type Seed } from './item-dialog';
 
@@ -65,12 +68,20 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
   const [seed, setSeed] = useState<Seed | null>(null);
   const [committing, setCommitting] = useState<Session | null>(null);
   const [abandoning, setAbandoning] = useState(false);
+  const [tab, setTab] = useState<'chat' | 'draft'>('draft');
   const change = (next: DraftChange, done?: () => void) =>
     void run(editPlan, { ...target, change: next }, done ? { done } : undefined);
 
   const problems = draftProblems(draft, plan.context);
   const planned = draftMinutes(draft) + (plan.context.planned?.plannedMinutes ?? 0);
   const free = capacityLimit(draft) - planned;
+  const waitingMinutes = draft.items.reduce(
+    (sum, item) =>
+      item.kind === 'note' && item.status === 'undecided' ? sum + item.estimateMinutes : sum,
+    0,
+  );
+  const undecided =
+    draft.items.filter(({ status }) => status === 'undecided').length + draft.suggestions.length;
   const quarter = Math.ceil(Number(draft.startsOn.slice(5, 7)) / 3);
   const year = Number(draft.startsOn.slice(0, 4));
   const inDraft = (kind: DraftItem['kind']): Choice[] =>
@@ -126,11 +137,13 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
             <DraftRow
               key={item.id}
               item={item}
+              suggestion={draft.suggestions.find((other) => other.item.id === item.id)}
               parent={choices[kind].find(({ id }) => id === parentOf(item))?.name}
               problem={problems.find(({ itemId }) => itemId === item.id)?.message}
               busy={busy}
               onEdit={() => setSeed(item)}
               onDecide={(status) => change({ type: 'decide', itemId: item.id, status })}
+              onRevise={(accept) => change({ type: 'revise', itemId: item.id, accept })}
               onRemove={() => change({ type: 'remove', itemId: item.id })}
             />
           ))}
@@ -153,8 +166,43 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
           Abandon this draft
         </button>
       </div>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
+      <Nudge />
+      <div
+        role="tablist"
+        aria-label="Plan"
+        className="flex gap-1 rounded-lg bg-mat-deep p-1 lg:hidden"
+      >
+        {(['draft', 'chat'] as const).map((name) => (
+          <button
+            key={name}
+            role="tab"
+            id={`tab-${name}`}
+            aria-selected={tab === name}
+            aria-controls={`panel-${name}`}
+            onClick={() => setTab(name)}
+            className={`min-h-11 grow rounded-md px-3 font-bold ${tab === name ? 'bg-white text-ink' : ''}`}
+          >
+            {name === 'chat' ? 'Chat' : `Draft${undecided > 0 ? `, ${undecided} to decide` : ''}`}
+          </button>
+        ))}
+      </div>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+        <div
+          id="panel-chat"
+          className={`min-w-0 lg:sticky lg:top-4 lg:block ${tab === 'chat' ? '' : 'hidden'}`}
+        >
+          {plan.brainstorm && (
+            <Chat
+              brainstorm={plan.brainstorm}
+              session={session}
+              onWriteGoal={() => start('year_goal')}
+            />
+          )}
+        </div>
+        <div
+          id="panel-draft"
+          className={`min-w-0 flex-col gap-5 lg:flex ${tab === 'draft' ? 'flex' : 'hidden'}`}
+        >
           {section(
             'year_goal',
             'Year goals',
@@ -174,8 +222,6 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
             'What can you finish in two weeks?',
           )}
           {section('note', 'Notes', [], 'What are the steps, each 15 minutes to 4 hours?')}
-        </div>
-        <div className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-4">
           <SprintForm
             key={`${draft.startsOn}-${draft.availableMinutes}-${draft.lifeAdminMinutes}`}
             draft={draft}
@@ -186,6 +232,7 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
             <p>
               {formatMinutes(planned)} planned,{' '}
               {free < 0 ? `${formatMinutes(-free)} over` : `${formatMinutes(free)} free`}
+              {waitingMinutes > 0 && `, ${formatMinutes(waitingMinutes)} waiting for you`}
             </p>
             <div role="status">
               {problems.length > 0 && (
@@ -240,7 +287,7 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
                         key={decision}
                         className="btn-quiet"
                         disabled={busy}
-                        aria-label={`${decision === 'promoted' ? 'Keep' : 'Discard'} ${idea.body}`}
+                        aria-label={`${decision === 'promoted' ? 'To backlog' : 'Discard'}: ${idea.body}`}
                         onClick={() =>
                           void run(settleIdea, {
                             id: idea.id,
@@ -292,35 +339,62 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
   );
 }
 
+function Nudge() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), NUDGE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div role="status">
+      {shown && (
+        <div className="paper flex flex-wrap items-center gap-x-4">
+          <p className="flex-[1_1_240px]">
+            You have been planning for 15 minutes. A plan that is good enough to start is enough.
+            Could you commit what you have?
+          </p>
+          <button className="btn-quiet" onClick={() => setShown(false)}>
+            Keep planning
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function detailOf(item: DraftItem) {
+  if (item.kind === 'year_goal') return item.why;
+  if (item.kind === 'outcome') return `Q${item.quarter} ${item.year}`;
+  if (item.kind === 'goal') return item.doneStatement;
+  return `${formatMinutes(item.estimateMinutes)}. ${item.doneTest}`;
+}
+
 function DraftRow({
   item,
+  suggestion,
   parent,
   problem,
   busy,
   onEdit,
   onDecide,
+  onRevise,
   onRemove,
 }: {
   item: DraftItem;
+  suggestion: Suggestion | undefined;
   parent: string | undefined;
   problem: string | undefined;
   busy: boolean;
   onEdit: () => void;
   onDecide: (status: 'accepted' | 'rejected') => void;
+  onRevise: (accept: boolean) => void;
   onRemove: () => void;
 }) {
-  const detail = {
-    year_goal: () => (item.kind === 'year_goal' ? item.why : ''),
-    outcome: () => (item.kind === 'outcome' ? `Q${item.quarter} ${item.year}` : ''),
-    goal: () => (item.kind === 'goal' ? item.doneStatement : ''),
-    note: () =>
-      item.kind === 'note' ? `${formatMinutes(item.estimateMinutes)}. ${item.doneTest}` : '',
-  }[item.kind]();
-  const action = (name: string, onClick: () => void) => (
+  const action = (name: string, onClick: () => void, label = name) => (
     <button
       className="btn-quiet"
       disabled={busy}
-      aria-label={`${name} ${item.title}`}
+      aria-label={`${label} ${item.title}`}
       onClick={onClick}
     >
       {name}
@@ -334,15 +408,34 @@ function DraftRow({
         </p>
         <p className="text-sm text-ink-soft">
           {parent && `${parent} · `}
-          {detail}
+          {detailOf(item)}
         </p>
         {item.status === 'undecided' && <p className="text-sm font-bold">Waiting for you</p>}
         {problem && <p className="text-sm text-alarm">{problem}</p>}
       </div>
-      {item.status !== 'accepted' && action('Accept', () => onDecide('accepted'))}
-      {item.status === 'undecided' && action('Reject', () => onDecide('rejected'))}
-      {action('Edit', onEdit)}
-      {action('Remove', onRemove)}
+      <div className="flex flex-wrap gap-x-3">
+        {item.status !== 'accepted' && action('Accept', () => onDecide('accepted'))}
+        {item.status === 'undecided' && action('Reject', () => onDecide('rejected'))}
+        {action('Edit', onEdit)}
+        {action('Remove', onRemove)}
+      </div>
+      {suggestion && (
+        <div className="mb-2 flex basis-full flex-wrap items-center gap-x-3 rounded-md bg-note-plain px-3 py-2">
+          <div className="min-w-0 flex-[1_1_220px] break-words">
+            <p className="text-sm font-bold">Claude suggests a change</p>
+            <p className="font-semibold">{suggestion.item.title}</p>
+            <p className="text-sm text-ink-soft">{detailOf(suggestion.item)}</p>
+            {suggestion.clash && (
+              <p className="text-sm text-alarm">
+                You changed this item after Claude read it. Your version stays unless you replace
+                it.
+              </p>
+            )}
+          </div>
+          {action('Use this', () => onRevise(true), 'Use this suggestion for')}
+          {action('Keep mine', () => onRevise(false), 'Keep mine for')}
+        </div>
+      )}
     </li>
   );
 }

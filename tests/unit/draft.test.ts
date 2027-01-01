@@ -37,6 +37,7 @@ const draft = (items: DraftItem[], extra: Partial<Draft> = {}): Draft => ({
   availableMinutes: 600,
   lifeAdminMinutes: 0,
   items,
+  suggestions: [],
   ...extra,
 });
 const context: DraftContext = {

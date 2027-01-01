@@ -36,11 +36,13 @@ export const code = async (result: Promise<{ ok: boolean; error?: { code: string
 export const reset = (t: TestDatabase) =>
   t.owner.query(`
     set session_replication_role = replica;
+    delete from proposals; delete from ai_calls; delete from chat_messages;
     delete from sprint_commits; delete from draft_versions; delete from planning_sessions;
     delete from sprint_reviews; delete from sprint_notes; delete from sprint_goals;
     delete from sprints; delete from todos; delete from notes; delete from ideas;
     delete from quarterly_outcomes; delete from year_goals; delete from idempotency_keys;
     delete from audit_events; delete from board_columns where kind = 'custom';
+    update planner set session_cap_micros = default, month_cap_micros = default;
     set session_replication_role = default;
   `);
 

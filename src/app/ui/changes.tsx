@@ -8,6 +8,7 @@ import {
   useMemo,
   useState,
   useSyncExternalStore,
+  useTransition,
   type ReactNode,
 } from 'react';
 import type { MutationError, MutationResult } from '@/server/mutate';
@@ -45,6 +46,7 @@ function watchConnection(notify: () => void) {
 export function ChangesProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [pending, setPending] = useState(0);
+  const [refreshing, startRefresh] = useTransition();
   const [notice, setNotice] = useState<Notice | null>(null);
   const online = useSyncExternalStore(
     watchConnection,
@@ -56,6 +58,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     (action, input, handlers) => {
       // A retry reuses the key, so a change whose reply was lost is never saved twice.
       const key = crypto.randomUUID();
+      const refresh = () => startRefresh(() => router.refresh());
       const attempt = async (): Promise<boolean> => {
         if (!navigator.onLine) {
           setNotice({ text: 'You are offline, so nothing was saved.' });
@@ -68,11 +71,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
           const result = await action(key, input);
           if (result.ok) {
             handlers?.done?.(result.value);
-            router.refresh();
+            refresh();
             return true;
           }
           const { error } = result;
-          if (error.code === 'conflict') router.refresh();
+          if (error.code === 'conflict') refresh();
           if (!handlers?.failed?.(error)) {
             setNotice(
               error.code === 'conflict'
@@ -96,7 +99,9 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [router],
   );
 
-  const value = useMemo(() => ({ run, busy: pending > 0, online }), [run, pending, online]);
+  // Busy lasts until the new version is on screen. A change made sooner would conflict with this one.
+  const busy = pending > 0 || refreshing;
+  const value = useMemo(() => ({ run, busy, online }), [run, busy, online]);
   return (
     <Changes value={value}>
       {!online && (

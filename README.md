@@ -2,11 +2,12 @@
 
 A self-hosted web app for running your own goals in 2-week sprints. One owner per install.
 
-**Status: in development.** You can plan a sprint, commit it and work through it on the board. Brainstorming with Claude and closing a sprint are being built. See [ROADMAP.md](ROADMAP.md).
+**Status: in development.** You can plan a sprint, by hand or with Claude, commit it and work through it on the board. Closing a sprint is being built. See [ROADMAP.md](ROADMAP.md).
 
 ## What it does
 
 - Plan up to three goals for two weeks, linked to your year, in a draft that changes nothing until you commit it.
+- Brainstorm with Claude if you want to. Claude only suggests, and you accept, edit or reject each item.
 - Move sticky notes by mouse, touch or keyboard, and add your own columns.
 - Keep to limits the app enforces: three notes in Doing, and no more than 80% of your free time planned.
 - Park ideas from any page, and keep small to-dos beside the board.
@@ -19,7 +20,7 @@ You need Docker with Compose.
 docker compose up --build
 ```
 
-Open <http://localhost:3000> and choose **Open the demo**. It uses fictional data, needs no accounts and only accepts connections from your computer. To remove it and its data, run `docker compose down -v`.
+Open <http://localhost:3000> and choose **Open the demo**. It uses fictional data and scripted answers in place of Claude, needs no accounts and only accepts connections from your computer. To remove it and its data, run `docker compose down -v`.
 
 ## Run your own
 
@@ -38,11 +39,29 @@ pnpm dev
 
 Migrations use `MIGRATION_DATABASE_URL`. They create the limited role in `DATABASE_URL`, which is all the web app should ever be given.
 
+### Turn on Claude
+
+Brainstorming is optional. Create an API key in the [Claude Console](https://platform.claude.com), set `ANTHROPIC_API_KEY` and restart. You pay Anthropic for what you use.
+
+- The planner stops at $1 per plan and $5 per calendar month. Before each message it sets aside the most that message could cost, and corrects it afterwards. If the real cost is unknown, for example after a lost connection, the full amount stays counted.
+- The caps are the `session_cap_micros` and `month_cap_micros` columns of the `planner` table, in millionths of a dollar. There is no screen for them yet.
+- Set a spend limit in the Claude Console as well. It protects you if the key is ever used elsewhere.
+- `ANTHROPIC_MODEL` can be `claude-sonnet-5-6` (the default) or `claude-opus-5-6`. The planner blocks any model whose price it does not know. Prices are in `src/server/claude.ts`.
+
 The guide for Vercel and Neon arrives with v0.1.
 
 ## Your data
 
-Goals, notes and history stay in your Postgres database. Nothing is sent to Anthropic today. When brainstorming arrives it will be optional, and this page will list exactly what is sent.
+Goals, notes and history stay in your Postgres database. Without an API key, nothing is sent to Anthropic.
+
+With a key, data is sent only when you press **Send to Claude** or **Ask again**:
+
+- the messages in this plan's chat
+- the draft: its dates, hours, items and pending suggestions, including rejected items
+- today's date
+- your saved year goals with their reasons, your quarterly outcomes, and the goals of the planned sprint
+
+Never sent: notes on your board or in your backlog (unless you add one to the draft), to-dos, parked ideas, history, or your GitHub account. Anthropic's own terms decide how long it keeps what it receives.
 
 ## Licence
 

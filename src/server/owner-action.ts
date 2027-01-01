@@ -6,15 +6,40 @@ import { db } from '@/db/client';
 import { env } from './env';
 import { describeError, log } from './log';
 import { mutate, type Json, type MutationContext, type MutationResult } from './mutate';
-import { getOwner } from './owner';
+import { getOwner, type Owner } from './owner';
 import { withinRateLimit } from './rate-limit';
 
-const refuse = (
+export const refuse = (
   code: 'forbidden' | 'rate_limited' | 'invalid_input' | 'unavailable',
   message: string,
 ) => ({ ok: false as const, error: { code, message } });
 
-/** Wraps every Server Action: origin, owner, rate limit, validation, then `mutate`. */
+type Refused = ReturnType<typeof refuse>;
+type Allowed<S extends z.ZodType> = { ok: true; owner: Owner; input: z.output<S> };
+
+/** What every change must pass before it starts: origin, owner, rate limit, validation. */
+export async function authorize<S extends z.ZodType>(
+  request: { action: string; requestId: string; key: unknown; input: unknown },
+  schema: S,
+): Promise<Allowed<S> | Refused> {
+  const { action, requestId } = request;
+  if ((await headers()).get('origin') !== env().APP_URL) {
+    log('warn', 'origin_rejected', { requestId, action });
+    return refuse('forbidden', 'This request did not come from the planner.');
+  }
+  const owner = await getOwner();
+  if (!owner) return refuse('forbidden', 'Sign in again to continue.');
+  if (!(await withinRateLimit(db(), `mutate:${owner.userId}`, { max: 120, seconds: 60 }))) {
+    return refuse('rate_limited', 'Too many changes at once. Wait a minute and try again.');
+  }
+  const parsed = schema.safeParse(request.input);
+  if (!parsed.success || !z.uuid().safeParse(request.key).success) {
+    return refuse('invalid_input', 'Check the form and try again.');
+  }
+  return { ok: true, owner, input: parsed.data };
+}
+
+/** Wraps every Server Action. */
 export function ownerAction<S extends z.ZodType, T extends Json>(
   action: string,
   schema: S,
@@ -23,23 +48,12 @@ export function ownerAction<S extends z.ZodType, T extends Json>(
   return async (key: string, input: z.input<S>): Promise<MutationResult<T>> => {
     const requestId = randomUUID();
     try {
-      if ((await headers()).get('origin') !== env().APP_URL) {
-        log('warn', 'origin_rejected', { requestId, action });
-        return refuse('forbidden', 'This request did not come from the planner.');
-      }
-      const owner = await getOwner();
-      if (!owner) return refuse('forbidden', 'Sign in again to continue.');
-      if (!(await withinRateLimit(db(), `mutate:${owner.userId}`, { max: 120, seconds: 60 }))) {
-        return refuse('rate_limited', 'Too many changes at once. Wait a minute and try again.');
-      }
-      const parsed = schema.safeParse(input);
-      if (!parsed.success || !z.uuid().safeParse(key).success) {
-        return refuse('invalid_input', 'Check the form and try again.');
-      }
+      const allowed = await authorize({ action, requestId, key, input }, schema);
+      if (!allowed.ok) return allowed;
       return await mutate(
         db(),
-        { action, key, actor: owner.userId, requestId, input: parsed.data },
-        (context) => change(parsed.data, context),
+        { action, key, actor: allowed.owner.userId, requestId, input: allowed.input },
+        (context) => change(allowed.input, context),
       );
     } catch (error) {
       log('error', 'action_failed', { requestId, action, ...describeError(error) });
