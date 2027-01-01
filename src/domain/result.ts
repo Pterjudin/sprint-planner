@@ -22,7 +22,12 @@ export type DomainErrorCode =
   | 'column_name_invalid'
   | 'column_fixed'
   | 'column_not_empty'
-  | 'move_invalid';
+  | 'move_invalid'
+  | 'note_unavailable'
+  | 'draft_empty'
+  | 'draft_undecided'
+  | 'draft_parent'
+  | 'outcome_quarter';
 
 export type DomainError = {
   code: DomainErrorCode;

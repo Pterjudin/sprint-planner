@@ -1,0 +1,209 @@
+import { checkReady } from './board';
+import { checkCapacity, checkHours, type Hours } from './capacity';
+import { sprintEnd, sprintTouchesQuarter, type IsoDate } from './dates';
+import type { DomainError, Result } from './result';
+import { fail, ok } from './result';
+import { checkSprintDates, MAX_SPRINT_GOALS } from './sprint';
+
+export type DraftStatus = 'undecided' | 'accepted' | 'rejected';
+type Item<K extends string, T> = T & { id: string; kind: K; status: DraftStatus };
+
+export type DraftYearGoal = Item<'year_goal', { title: string; why: string; year: number }>;
+export type DraftOutcome = Item<
+  'outcome',
+  { yearGoalId: string; title: string; year: number; quarter: number }
+>;
+export type DraftGoal = Item<'goal', { outcomeId: string; title: string; doneStatement: string }>;
+export type DraftNote = Item<
+  'note',
+  {
+    goalId: string;
+    title: string;
+    estimateMinutes: number;
+    doneTest: string;
+    /** Set when this places a note that already exists. */
+    noteId: string | null;
+  }
+>;
+export type DraftItem = DraftYearGoal | DraftOutcome | DraftGoal | DraftNote;
+export type Draft = Hours & { startsOn: IsoDate; items: DraftItem[] };
+
+/** What is already in the planner. A draft may build on any of it. */
+export type DraftContext = {
+  today: IsoDate;
+  yearGoalIds: string[];
+  outcomes: { id: string; year: number; quarter: number }[];
+  /** The planned sprint this draft adds to, if there is one. */
+  planned: { goalIds: string[]; outcomeIds: string[]; plannedMinutes: number } | null;
+  otherStarts: IsoDate[];
+  placeableNoteIds: string[];
+};
+
+export const KIND_NAMES: Record<DraftItem['kind'], string> = {
+  year_goal: 'Year goal',
+  outcome: 'Quarterly outcome',
+  goal: 'Sprint goal',
+  note: 'Note',
+};
+
+export const parentOf = (item: DraftItem): string | null => {
+  if (item.kind === 'outcome') return item.yearGoalId;
+  if (item.kind === 'goal') return item.outcomeId;
+  return item.kind === 'note' ? item.goalId : null;
+};
+
+export type DraftProblem = DomainError & { itemId?: string };
+
+/** Everything that stops this draft being committed. The screen and the commit share it. */
+export function draftProblems(draft: Draft, context: DraftContext): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  const add = (result: Result<unknown>, itemId?: string) => {
+    if (!result.ok) problems.push(itemId ? { ...result.error, itemId } : result.error);
+  };
+  const accepted = draft.items.filter((item) => item.status === 'accepted');
+  const known: Record<DraftItem['kind'], Set<string>> = {
+    year_goal: new Set(context.yearGoalIds),
+    outcome: new Set(context.outcomes.map((outcome) => outcome.id)),
+    goal: new Set(context.planned?.goalIds),
+    note: new Set(),
+  };
+  for (const item of accepted) known[item.kind].add(item.id);
+
+  add(checkHours(draft));
+  add(checkSprintDates(draft.startsOn, context.otherStarts));
+  if (context.today > sprintEnd(draft.startsOn)) {
+    add(fail('outside_sprint_dates', 'This sprint has already ended. Choose a later start.'));
+  }
+
+  const undecided = draft.items.filter((item) => item.status === 'undecided');
+  if (undecided.length > 0) {
+    add(
+      fail('draft_undecided', `Accept or reject every suggestion. ${undecided.length} left.`, {
+        itemIds: undecided.map((item) => item.id),
+      }),
+    );
+  }
+
+  const placed = new Set<string>();
+  for (const item of accepted) {
+    const parent = parentOf(item);
+    const parentKind = ({ outcome: 'year_goal', goal: 'outcome', note: 'goal' } as const)[
+      item.kind as 'outcome' | 'goal' | 'note'
+    ];
+    if (parent !== null && !known[parentKind].has(parent)) {
+      const needed = KIND_NAMES[parentKind].toLowerCase();
+      add(fail('draft_parent', `"${item.title}" needs an accepted ${needed}.`), item.id);
+    }
+    if (item.kind === 'note') {
+      add(checkReady(item), item.id);
+      if (item.noteId !== null) {
+        if (!context.placeableNoteIds.includes(item.noteId) || placed.has(item.noteId)) {
+          add(fail('note_unavailable', `"${item.title}" is no longer in the backlog.`), item.id);
+        }
+        placed.add(item.noteId);
+      }
+    }
+  }
+
+  const goals = accepted.filter((item) => item.kind === 'goal');
+  const outcomes = [...context.outcomes, ...accepted.filter((item) => item.kind === 'outcome')];
+  const usedOutcomes = [
+    ...goals.map((goal) => ({ id: goal.outcomeId, itemId: goal.id, title: goal.title })),
+    ...(context.planned?.outcomeIds ?? []).map((id) => ({
+      id,
+      itemId: undefined,
+      title: 'A goal already in this sprint',
+    })),
+  ];
+  for (const used of usedOutcomes) {
+    const outcome = outcomes.find((candidate) => candidate.id === used.id);
+    if (outcome && !sprintTouchesQuarter(draft.startsOn, outcome)) {
+      add(
+        fail('outcome_quarter', `"${used.title}" belongs to a quarter this sprint does not touch.`),
+        used.itemId,
+      );
+    }
+  }
+
+  const goalCount = goals.length + (context.planned?.goalIds.length ?? 0);
+  if (goalCount === 0) add(fail('draft_empty', 'Add at least one sprint goal.'));
+  if (goalCount > MAX_SPRINT_GOALS) {
+    add(fail('goal_limit', `A sprint can have at most 3 goals. This has ${goalCount}.`));
+  }
+  add(checkCapacity(draft, draftMinutes(draft) + (context.planned?.plannedMinutes ?? 0)));
+  return problems;
+}
+
+export const draftMinutes = (draft: Draft) =>
+  draft.items.reduce(
+    (sum, item) =>
+      item.kind === 'note' && item.status === 'accepted' ? sum + item.estimateMinutes : sum,
+    0,
+  );
+
+export function checkCommit(draft: Draft, context: DraftContext): Result<DraftItem[]> {
+  const [problem] = draftProblems(draft, context);
+  return problem
+    ? { ok: false, error: problem }
+    : ok(draft.items.filter((item) => item.status === 'accepted'));
+}
+
+export type DraftChange =
+  | ({ type: 'sprint'; startsOn: IsoDate } & Hours)
+  | { type: 'put'; item: DraftItem }
+  | { type: 'decide'; itemId: string; status: DraftStatus }
+  | { type: 'remove'; itemId: string };
+
+/** An item the owner writes or edits counts as accepted, because those are their words. */
+export function changeDraft(draft: Draft, change: DraftChange): Result<Draft> {
+  if (change.type === 'sprint') {
+    const { startsOn, availableMinutes, lifeAdminMinutes } = change;
+    return ok({ ...draft, startsOn, availableMinutes, lifeAdminMinutes });
+  }
+  if (change.type === 'put') {
+    const item: DraftItem = { ...change.item, status: 'accepted' };
+    const current = draft.items.find(({ id }) => id === item.id);
+    if (current && current.kind !== item.kind) {
+      return fail('move_invalid', 'An item cannot change what it is.');
+    }
+    const items = current
+      ? draft.items.map((other) => (other.id === item.id ? item : other))
+      : [...draft.items, item];
+    return ok({ ...draft, items });
+  }
+  const target = draft.items.find(({ id }) => id === change.itemId);
+  if (!target) return fail('note_unavailable', 'That item is no longer in the draft.');
+  if (change.type === 'decide') {
+    return ok({
+      ...draft,
+      items: draft.items.map((item) =>
+        item.id === target.id ? { ...item, status: change.status } : item,
+      ),
+    });
+  }
+  const children = draft.items.filter((item) => parentOf(item) === target.id);
+  return children.length > 0
+    ? fail('draft_parent', `Remove or move what depends on "${target.title}" first.`)
+    : ok({ ...draft, items: draft.items.filter((item) => item.id !== target.id) });
+}
+
+/** One line per difference, so the owner can see what a stale commit would have missed. */
+export function describeDifference(from: Draft, to: Draft): string[] {
+  const lines: string[] = [];
+  if (from.startsOn !== to.startsOn) lines.push(`Start: ${from.startsOn} to ${to.startsOn}`);
+  if (
+    from.availableMinutes !== to.availableMinutes ||
+    from.lifeAdminMinutes !== to.lifeAdminMinutes
+  ) {
+    lines.push('Your hours changed');
+  }
+  for (const item of to.items) {
+    const old = from.items.find(({ id }) => id === item.id);
+    if (!old) lines.push(`Added: ${item.title}`);
+    else if (JSON.stringify(old) !== JSON.stringify(item)) lines.push(`Changed: ${item.title}`);
+  }
+  for (const item of from.items) {
+    if (!to.items.some(({ id }) => id === item.id)) lines.push(`Removed: ${item.title}`);
+  }
+  return lines;
+}
