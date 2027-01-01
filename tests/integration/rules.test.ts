@@ -76,6 +76,18 @@ beforeEach(async () => {
 const setStatus = (status: string) =>
   t.appPool.query('update sprints set status = $1 where id = $2', [status, sprint]);
 
+const settle = () =>
+  t.appPool.query(`
+    update sprint_notes set outcome = 'returned';
+    update sprint_goals set met = false;
+    insert into sprint_reviews (sprint_id, slipped, why, next_change)
+      values ('${sprint}', 'A run', 'A cold', 'Plan less');
+  `);
+const close = () =>
+  t.appPool.query(`update sprints set status = 'closed', closed_at = now() where id = $1`, [
+    sprint,
+  ]);
+
 describe('sprint rows', () => {
   it('end after whole weeks', async () => {
     const end = async () => (await t.owner.query('select ends_on::text from sprints')).rows;
@@ -122,10 +134,22 @@ describe('sprint rows', () => {
     await setStatus('active');
     expect(await errorOf(setStatus('planned'))).toMatchObject({ constraint: 'sprint_transition' });
   });
+  it.each([
+    ['an open note', `update sprint_notes set outcome = null`],
+    ['an undecided goal', `update sprint_goals set met = null`],
+    ['no review', `delete from sprint_reviews`],
+  ])('cannot close with %s', async (_, undo) => {
+    await place(60);
+    await setStatus('active');
+    await settle();
+    await t.owner.query(undo);
+    expect(await errorOf(close())).toMatchObject({ constraint: 'sprint_close_incomplete' });
+  });
   it('cannot change once closed, including goals, notes and review', async () => {
     const placed = await place(60);
     await setStatus('active');
-    await setStatus('closed');
+    await settle();
+    await close();
     const closed = { constraint: 'sprint_closed' };
     for (const sql of [
       `update sprints set available_minutes = 700 where id = '${sprint}'`,

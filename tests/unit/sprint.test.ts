@@ -115,6 +115,9 @@ describe('closing', () => {
       { id: 'a', done: false, timesCarried: 0 },
       { id: 'b', done: false, timesCarried: 1 },
     ],
+    review: { slipped: 'Two runs', why: 'A cold', nextChange: 'Plan less' },
+    daysLeft: 0,
+    closeEarly: false,
   };
   const a = { noteId: 'a', decision: 'backlog' as const };
 
@@ -145,5 +148,29 @@ describe('closing', () => {
       ];
       expect(code(checkClose({ ...base, decisions }))).toBe('decision_invalid');
     }
+  });
+
+  it('needs a confirmation while the sprint still has days left', () => {
+    const input = { ...base, decisions: [a, { noteId: 'b', decision: 'drop' as const }] };
+    expect(code(checkClose({ ...input, daysLeft: 1 }))).toBe('close_early');
+    expect(code(checkClose({ ...input, daysLeft: 1, closeEarly: true }))).toBe('ok');
+    expect(code(checkClose({ ...input, daysLeft: -3 }))).toBe('ok');
+  });
+
+  it('always needs one change, and needs what slipped and why only when something did', () => {
+    const decisions = [a, { noteId: 'b', decision: 'drop' as const }];
+    const review = (change: object) => ({ ...base.review, ...change });
+    expect(code(checkClose({ ...base, decisions, review: review({ nextChange: ' ' }) }))).toBe(
+      'review_incomplete',
+    );
+    expect(code(checkClose({ ...base, decisions, review: review({ why: '' }) }))).toBe(
+      'review_incomplete',
+    );
+    const finished = { ...base, notes: base.notes.slice(0, 1), decisions: [] };
+    const short = review({ slipped: '', why: '' });
+    expect(code(checkClose({ ...finished, review: short }))).toBe('ok');
+    expect(
+      code(checkClose({ ...finished, goals: [{ id: 'g1', met: false }], review: short })),
+    ).toBe('review_incomplete');
   });
 });

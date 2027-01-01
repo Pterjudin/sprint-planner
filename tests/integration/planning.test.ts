@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connect } from '@/db/client';
 import { SPRINT_DEFAULTS } from '@/domain/sprint';
 import { addNote } from '@/server/board';
 import { settleIdea, parkIdea } from '@/server/lists';
@@ -13,7 +11,19 @@ import {
   loadDraft,
   openPlan,
 } from '@/server/planning';
-import { code, draftPlan, everything, ids, items, NOW, reset, run, START, value } from './planner';
+import {
+  code,
+  draftPlan,
+  everything,
+  failAtEachWrite,
+  ids,
+  items,
+  NOW,
+  reset,
+  run,
+  START,
+  value,
+} from './planner';
 import { createTestDatabase, type TestDatabase } from './setup';
 
 let t: TestDatabase;
@@ -45,35 +55,12 @@ describe('committing a plan', () => {
 
   it('saves nothing when it fails after any one of its writes', async () => {
     const plan = await draftPlan(t);
-    const before = await everything(t);
-    let writes = 0;
-    let failAt = 0;
-    class FailingClient extends pg.Client {
-      override query(...args: unknown[]) {
-        const [first] = args;
-        const text = typeof first === 'string' ? first : (first as { text: string }).text;
-        if (/^(insert|update|delete)/i.test(text) && ++writes > failAt) {
-          return Promise.reject(new Error('injected')) as never;
-        }
-        return (super.query as (...all: unknown[]) => never)(...args);
-      }
-    }
-    const pool = new pg.Pool({ connectionString: t.appUrl, max: 1, Client: FailingClient });
-    const failing = connect(pool);
     const key = randomUUID();
     const input = { sessionId: plan.sessionId, expectedVersion: 7 };
-    const commit = () =>
-      run(failing, (i: typeof input, context) => commitPlan(i, context, NOW), input, key);
-    let result = await commit();
-    while (!result.ok) {
-      expect(result.error.code).toBe('unavailable');
-      expect(await everything(t)).toEqual(before);
-      writes = 0;
-      failAt++;
-      result = await commit();
-    }
-    await pool.end();
-    expect(failAt).toBeGreaterThan(15);
+    const failures = await failAtEachWrite(t, (database) =>
+      run(database, (i: typeof input, context) => commitPlan(i, context, NOW), input, key),
+    );
+    expect(failures).toBeGreaterThan(15);
   });
 
   it('rejects a version that is no longer the latest, and returns the latest', async () => {

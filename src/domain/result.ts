@@ -17,6 +17,8 @@ export type DomainErrorCode =
   | 'doing_full'
   | 'done_locked'
   | 'note_undecided'
+  | 'close_early'
+  | 'review_incomplete'
   | 'decision_invalid'
   | 'reason_required'
   | 'column_name_invalid'
