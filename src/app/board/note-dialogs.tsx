@@ -147,17 +147,22 @@ export function NoteDialog({
           </button>
         </form>
       )}
-      {target && !placing && !finished && (
+      {target && !placing && !finished && (placed || ('toCarry' in note && note.toCarry)) && (
         <button
           className="btn-line"
           disabled={busy}
-          onClick={() =>
-            void run(placed ? returnNote : (archiveNote as typeof returnNote), target, {
-              done: onClose,
-            })
-          }
+          onClick={() => void run(returnNote, target, { done: onClose })}
         >
-          {placed ? 'Return to backlog' : 'Archive'}
+          Return to backlog
+        </button>
+      )}
+      {target && !placing && !placed && (
+        <button
+          className="btn-line"
+          disabled={busy}
+          onClick={() => void run(archiveNote, target, { done: onClose })}
+        >
+          Archive
         </button>
       )}
     </Dialog>

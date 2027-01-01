@@ -14,7 +14,7 @@ import {
 } from '@/db/schema';
 import { nextSprintStart, todayIn } from '@/domain/dates';
 import { changeDraft, checkCommit, type Draft, type DraftContext } from '@/domain/draft';
-import { freeGoalSlot, SPRINT_DEFAULTS, type SprintSettings } from '@/domain/sprint';
+import { freeGoalSlot, SPRINT_DEFAULTS, type SprintSettings, checkSettings } from '@/domain/sprint';
 import {
   datesOf,
   insertPlacement,
@@ -144,9 +144,10 @@ export const settingsOf = (sprint: Omit<SprintSettings, 'startsOn'> & { startsOn
   doingLimit: sprint.doingLimit,
 });
 
-export const openPlanInput = z.object({});
+/** Settings come with the first plan. Later plans copy the last sprint. */
+export const openPlanInput = z.object({ settings: z.object(sprintFields).optional() });
 export async function openPlan(
-  _: z.output<typeof openPlanInput>,
+  { settings }: z.output<typeof openPlanInput>,
   { tx, planner, audit }: MutationContext,
 ) {
   const [open] = await tx
@@ -165,9 +166,11 @@ export async function openPlan(
   const draft: Draft = {
     ...last,
     ...(latest?.status === 'planned' ? datesOf(latest) : next),
+    ...settings,
     items: [],
     suggestions: [],
   };
+  if (settings) must(checkSettings(draft, { goals: 0, doing: 0 }));
   const [session] = await tx.insert(planningSessions).values({ headVersion: 1 }).returning();
   await tx
     .insert(draftVersions)

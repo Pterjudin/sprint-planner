@@ -12,9 +12,12 @@ const show = async (page: Page, panel: 'Chat' | 'Draft') => {
 };
 const messages = (page: Page) => page.getByRole('list', { name: 'Messages' });
 const alarm = (page: Page) => page.getByRole('region', { name: 'Brainstorm' }).getByRole('alert');
-async function startPlan(page: Page) {
+async function startPlan(page: Page, { first = false } = {}) {
   await page.goto('/plan');
-  await page.getByRole('button', { name: 'Start planning' }).click();
+  if (first) await page.getByLabel('Hours available').fill('10');
+  await page
+    .getByRole('button', { name: first ? 'Save and start planning' : 'Start planning' })
+    .click();
   await expect(page.getByRole('heading', { name: 'Draft plan' })).toBeVisible();
   await show(page, 'Chat');
 }
@@ -35,7 +38,7 @@ const CLEAN = { violations: [], overflow: 0 };
 
 test('a goal becomes a committed sprint through a brainstorm', async ({ page }) => {
   await withDemo(clear);
-  await startPlan(page);
+  await startPlan(page, { first: true });
   await expect(page.getByLabel('Your message')).toBeHidden();
   await page.getByRole('button', { name: 'Write your goal' }).click();
   const dialog = page.getByRole('dialog');
@@ -58,8 +61,6 @@ test('a goal becomes a committed sprint through a brainstorm', async ({ page }) 
   await expect(commit).toBeDisabled();
   expect(await scan(page)).toEqual(CLEAN);
 
-  await page.getByLabel('Hours available').fill('10');
-  await page.getByRole('button', { name: 'Save sprint' }).click();
   await expect(page.getByText('8 h free')).toBeVisible();
   await page.getByRole('button', { name: 'Accept First proof' }).click();
   await page.getByRole('button', { name: 'Accept Finish one small' }).click();

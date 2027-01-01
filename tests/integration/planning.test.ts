@@ -36,6 +36,27 @@ beforeEach(async () => {
   await reset(t);
 });
 
+describe('opening a plan', () => {
+  it('starts from the settings a new owner chose, and refuses ones that break a rule', async () => {
+    const settings = {
+      ...SPRINT_DEFAULTS,
+      name: 'First',
+      startsOn: START,
+      weeks: 3,
+      availableMinutes: 600,
+      lifeAdminMinutes: 60,
+      goalLimit: 2,
+    };
+    expect(await code(run(t.app, openPlan, { settings: { ...settings, weeks: 9 } }))).toBe(
+      'invalid_settings',
+    );
+    expect((await everything(t)).planning_sessions).toEqual([]);
+    const { id } = await value(run(t.app, openPlan, { settings }));
+    const { draft } = await t.app.transaction((tx) => loadDraft(tx, id, 1));
+    expect(draft).toMatchObject(settings);
+  });
+});
+
 describe('committing a plan', () => {
   it('creates the whole hierarchy and keeps the exact version', async () => {
     const plan = await draftPlan(t);

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { NUDGE_AFTER_MS } from '@/domain/brainstorm';
@@ -18,11 +19,20 @@ import {
 import { formatMinutes, formatSprint, formatWeeks } from '@/domain/format';
 import type { SprintSettings } from '@/domain/sprint';
 import type { PlanPage } from '@/server/views';
-import { abandonPlan, commitPlan, editPlan, openPlan, settleIdea } from '../actions';
+import {
+  abandonPlan,
+  archiveNote,
+  commitPlan,
+  editPlan,
+  openPlan,
+  returnNote,
+  settleIdea,
+} from '../actions';
 import { useChanges } from '../ui/changes';
 import { Dialog } from '../ui/dialog';
 import { fromTyped, SprintFields, toTyped } from '../ui/sprint-fields';
 import { Chat } from './chat';
+import { FirstSprint } from './first-sprint';
 import { GoalList } from './goal-list';
 import { ItemDialog, type Choice, type Seed } from './item-dialog';
 
@@ -31,6 +41,14 @@ type Session = NonNullable<PlanPage['session']>;
 export function Planner({ plan }: { plan: PlanPage }) {
   const { run, busy } = useChanges();
   if (plan.session) return <OpenPlan plan={plan} session={plan.session} />;
+  if (plan.first) {
+    return (
+      <main className="flex flex-col gap-6">
+        <FirstSprint today={plan.today} />
+        <GoalList plan={plan} />
+      </main>
+    );
+  }
   return (
     <main className="flex flex-col gap-6">
       <div className="flex max-w-2xl flex-col items-start gap-4">
@@ -50,12 +68,19 @@ export function Planner({ plan }: { plan: PlanPage }) {
           {plan.planned ? 'Add to this sprint' : 'Start planning'}
         </button>
       </div>
+      <LastChange text={plan.lastChange} />
+      <CarryList notes={plan.backlog.filter(({ toCarry }) => toCarry)} />
       <GoalList plan={plan} />
       {plan.ideas.length > 0 && (
         <p>
           {plan.ideas.length} parked {plan.ideas.length === 1 ? 'idea' : 'ideas'} to decide on when
           you start planning.
         </p>
+      )}
+      {plan.lastChange && (
+        <Link className="self-start underline underline-offset-4" href="/sprints">
+          See past sprints
+        </Link>
       )}
     </main>
   );
@@ -97,7 +122,8 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
     note: [...saved(plan.planned?.goals ?? []), ...inDraft('goal')],
   };
   const placedNotes = draft.items.map((item) => (item.kind === 'note' ? item.noteId : null));
-  const backlog = plan.backlog.filter(({ id }) => !placedNotes.includes(id));
+  const unplaced = plan.backlog.filter(({ id }) => !placedNotes.includes(id));
+  const backlog = unplaced.filter(({ toCarry }) => !toCarry);
 
   const start = (kind: DraftItem['kind'], from?: PlanPage['backlog'][number]) => {
     const id = crypto.randomUUID();
@@ -167,6 +193,7 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
         </button>
       </div>
       <Nudge />
+      <LastChange text={plan.lastChange} />
       <div
         role="tablist"
         aria-label="Plan"
@@ -203,6 +230,10 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
           id="panel-draft"
           className={`min-w-0 flex-col gap-5 lg:flex ${tab === 'draft' ? 'flex' : 'hidden'}`}
         >
+          <CarryList
+            notes={unplaced.filter(({ toCarry }) => toCarry)}
+            add={{ ready: choices.note.length > 0, start: (note) => start('note', note) }}
+          />
           {section(
             'year_goal',
             'Year goals',
@@ -257,10 +288,7 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
               <ul className="flex flex-col divide-y divide-ink/15">
                 {backlog.map((note) => (
                   <li key={note.id} className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 break-words">
-                      {note.title}
-                      {note.toCarry && <strong> (carried over)</strong>}
-                    </span>
+                    <span className="min-w-0 break-words">{note.title}</span>
                     <button
                       className="btn-quiet"
                       disabled={choices.note.length === 0}
@@ -336,6 +364,61 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
         </Dialog>
       )}
     </main>
+  );
+}
+
+function LastChange({ text }: { text: string | undefined }) {
+  if (!text) return null;
+  return (
+    <section aria-label="From your last sprint" className="paper max-w-3xl">
+      <h2 className="font-bold">You wanted to change one thing</h2>
+      <p className="break-words whitespace-pre-wrap">{text}</p>
+    </section>
+  );
+}
+
+function CarryList({
+  notes,
+  add,
+}: {
+  notes: PlanPage['backlog'];
+  add?: { ready: boolean; start: (note: PlanPage['backlog'][number]) => void };
+}) {
+  const { run, busy } = useChanges();
+  if (notes.length === 0) return null;
+  const action = (name: string, title: string, onClick: () => void, disabled = busy) => (
+    <button
+      className="btn-quiet"
+      disabled={disabled}
+      aria-label={`${name}: ${title}`}
+      onClick={onClick}
+    >
+      {name}
+    </button>
+  );
+  return (
+    <section aria-label="To carry" className="paper flex max-w-3xl flex-col gap-2">
+      <h2 className="text-lg font-bold">To carry</h2>
+      <p>
+        {add
+          ? 'Add each note to this draft, or let it go. The next sprint starts once this list is empty.'
+          : 'These notes wait for the next sprint. It starts once this list is empty.'}
+      </p>
+      <ul className="flex flex-col divide-y divide-ink/15">
+        {notes.map((note) => {
+          const target = { noteId: note.id, expectedVersion: note.version };
+          return (
+            <li key={note.id} className="flex flex-wrap items-center gap-x-4">
+              <span className="min-w-0 flex-[1_1_160px] py-2 break-words">{note.title}</span>
+              {add && action('Add', note.title, () => add.start(note), !add.ready)}
+              {action('To backlog', note.title, () => void run(returnNote, target))}
+              {action('Archive', note.title, () => void run(archiveNote, target))}
+            </li>
+          );
+        })}
+      </ul>
+      {add && !add.ready && <p className="text-sm">Add a sprint goal first.</p>}
+    </section>
   );
 }
 

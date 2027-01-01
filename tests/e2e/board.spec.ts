@@ -478,9 +478,8 @@ test('nothing moves on its own when motion is reduced', async ({ page }) => {
 test('an empty planner leads from a goal to a committed sprint', async ({ page, context }) => {
   await withDemo(clear);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'No sprint yet' })).toBeVisible();
-  await page.getByRole('link', { name: 'Plan a sprint' }).click();
-  await page.getByRole('button', { name: 'Start planning' }).click();
+  await expect(page.getByRole('heading', { name: 'Set up your first sprint' })).toBeVisible();
+  expect(await scan(page)).toEqual([]);
 
   const dialog = page.getByRole('dialog');
   const add = async (kind: string, fields: Record<string, string>) => {
@@ -496,8 +495,12 @@ test('an empty planner leads from a goal to a committed sprint', async ({ page, 
   await start.fill(wednesday.toISOString().slice(0, 10));
   await page.getByLabel('Length').selectOption('3 weeks');
   await page.getByLabel('Hours available').fill('10');
-  await page.getByRole('button', { name: 'Save sprint' }).click();
+  await page.getByRole('button', { name: 'Save and start planning' }).click();
+  await expect(page.getByRole('heading', { name: 'Draft plan' })).toBeVisible();
   await expect(page.getByText('8 h free')).toBeVisible();
+  await expect(page.getByLabel('Sprint name')).toHaveValue('Back in the water');
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Continue planning' }).click();
   await add('year goal', { Title: 'Swim 1 km', 'Why does it matter': 'For my back' });
   await add('quarterly outcome', { Title: 'Swim 500 m' });
   await expect(page.getByRole('button', { name: 'Review and commit' })).toBeDisabled();

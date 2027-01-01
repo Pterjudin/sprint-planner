@@ -93,8 +93,9 @@ export const loadBoard = (which: 'current' | 'next') =>
     const sprint = which === 'next' ? planned : (active ?? planned);
     const todoLists = await loadTodos(tx, today);
     if (!sprint) {
-      const closed = await tx.$count(sprints, eq(sprints.status, 'closed'));
-      return { today, todos: todoLists, board: null, hasPast: closed > 0 };
+      const hasPast = (await tx.$count(sprints)) > 0;
+      const planning = (await tx.$count(planningSessions, eq(planningSessions.status, 'open'))) > 0;
+      return { today, todos: todoLists, board: null, hasPast, planning };
     }
 
     const dates = datesOf(sprint);
@@ -102,6 +103,7 @@ export const loadBoard = (which: 'current' | 'next') =>
       today,
       todos: todoLists,
       hasPast: false,
+      planning: false,
       board: {
         sprint: {
           id: sprint.id,
@@ -191,6 +193,7 @@ export const loadPlan = () =>
     const draft = session && (await loadDraft(tx, session.id, session.headVersion)).draft;
     return {
       today,
+      first: !session && (await tx.$count(sprints)) === 0,
       session: session && draft ? { id: session.id, version: session.headVersion, draft } : null,
       brainstorm:
         session && draft
