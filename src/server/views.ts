@@ -18,6 +18,9 @@ import { daysBetween, sprintEnd, todayIn, type IsoDate } from '@/domain/dates';
 import { isOverdueForClosing } from '@/domain/sprint';
 import { sortTodos } from '@/domain/todos';
 import { plannedMinutes } from './board';
+import { hasYearGoal, isAnswering, loadChat, loadSpending } from './brainstorm';
+import { claudeSetup } from './claude';
+import { present } from './mutate';
 import { read } from './owner';
 import { loadDraft, loadDraftContext } from './planning';
 
@@ -155,6 +158,21 @@ export type BoardGoal = BoardData['goals'][number];
 export type PlacedNote = BoardData['notes'][number];
 export type LooseNote = BoardData['backlog'][number];
 
+async function loadBrainstorm(tx: Transaction, sessionId: string, timezone: string) {
+  const setup = await claudeSetup();
+  const [caps] = await tx
+    .select({ session: planner.sessionCapMicros, month: planner.monthCapMicros })
+    .from(planner);
+  const messages = await loadChat(tx, sessionId);
+  return {
+    setup: { state: setup.state, model: setup.model, demo: setup.state === 'ready' && setup.demo },
+    messages,
+    answering: messages.at(-1)?.role === 'owner' && (await isAnswering(tx, sessionId)),
+    spent: await loadSpending(tx, sessionId, timezone),
+    caps: present(caps),
+  };
+}
+
 export const loadPlan = () =>
   snapshot('plan', async (tx, today, timezone) => {
     const [session] = await tx
@@ -162,16 +180,19 @@ export const loadPlan = () =>
       .from(planningSessions)
       .where(eq(planningSessions.status, 'open'));
     const [planned] = await tx.select().from(sprints).where(eq(sprints.status, 'planned'));
+    const context = await loadDraftContext(tx, timezone, new Date());
+    const draft = session && (await loadDraft(tx, session.id, session.headVersion)).draft;
     return {
       today,
-      session: session
-        ? {
-            id: session.id,
-            version: session.headVersion,
-            draft: (await loadDraft(tx, session.id, session.headVersion)).draft,
-          }
-        : null,
-      context: await loadDraftContext(tx, timezone, new Date()),
+      session: session && draft ? { id: session.id, version: session.headVersion, draft } : null,
+      brainstorm:
+        session && draft
+          ? {
+              ...(await loadBrainstorm(tx, session.id, timezone)),
+              hasYearGoal: hasYearGoal(draft, context),
+            }
+          : null,
+      context,
       planned: planned
         ? {
             startsOn: planned.startsOn as IsoDate,

@@ -21,6 +21,7 @@ export async function withDemo<T>(work: (client: pg.Client) => Promise<T>): Prom
 export const clear = (client: pg.Client) =>
   client.query(`
     set session_replication_role = replica;
+    delete from proposals; delete from ai_calls; delete from chat_messages;
     delete from sprint_commits; delete from draft_versions; delete from planning_sessions;
     delete from sprint_reviews; delete from sprint_notes; delete from sprint_goals;
     delete from sprints; delete from todos; delete from notes; delete from ideas;

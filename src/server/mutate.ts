@@ -85,6 +85,8 @@ export type MutationRequest = {
   actor: string;
   requestId: string;
   input: unknown;
+  /** Saves the key without a result, for work that a later transaction completes. */
+  pending?: boolean;
 };
 
 /**
@@ -140,8 +142,8 @@ export async function mutate<T extends Json>(
         key: request.key,
         action: request.action,
         requestHash,
-        status: 'complete',
-        result: value,
+        status: request.pending ? 'in_progress' : 'complete',
+        result: request.pending ? null : value,
       });
       return { value, replayed: false };
     });
