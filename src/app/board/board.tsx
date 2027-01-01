@@ -42,15 +42,19 @@ const orderOf = (board: BoardData): Order => ({
 const placeOf = (order: Order, noteId: string) =>
   Object.keys(order).find((column) => order[column]?.includes(noteId));
 
-export function Board({
-  board,
-  nonce,
-  landing,
-}: {
-  board: BoardData;
-  nonce: string;
-  landing: boolean;
-}) {
+/** The browser keeps the nonce the page first loaded with. Later ones from the server are refused. */
+const pageNonce = () =>
+  typeof document === 'undefined'
+    ? undefined
+    : document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce;
+
+/**
+ * dnd-kit calls these handlers inside a React transition, and waits for it before moving on. React
+ * finishes no transition while a save is running, so a dropped note would hang until the reply.
+ */
+const outsideTransition = (update: () => void) => queueMicrotask(update);
+
+export function Board({ board, landing }: { board: BoardData; landing: boolean }) {
   const { run, online } = useChanges();
   const saved = useMemo(() => orderOf(board), [board]);
   // What the owner sees while a move is being dragged or saved.
@@ -137,7 +141,9 @@ export function Board({
     // dnd-kit can report one more target while a dropped note settles. By then the move may
     // already be refused and undone, so a late report must not redo it.
     if (dragging.current && target && !String(target.id).startsWith(TAB)) {
-      show(move(latest.current ?? saved, event));
+      const next = { ...move(latest.current ?? saved, event) };
+      latest.current = next;
+      outsideTransition(() => setDraft(next));
     }
     // Otherwise dnd-kit also reorders the page itself, and the screen can differ from what is saved.
     event.preventDefault();
@@ -148,21 +154,23 @@ export function Board({
     holdPage(manager, false);
     const { source, target } = event.operation;
     const note = source && notes.get(String(source.id));
+    const dropped = event.canceled || !target ? null : String(target.id);
     const next = latest.current ?? order;
-    if (event.canceled || !note || !target) return show(null);
-    const dropped = String(target.id);
-    if (dropped.startsWith(TAB)) {
-      const to = dropped.slice(TAB.length);
-      if (to === placeOf(saved, note.id)) return show(null);
-      setTab(to);
-      return moveTo(note, to);
-    }
-    const to = placeOf(next, note.id);
-    if (!to || JSON.stringify(next[to]) === JSON.stringify(saved[to])) return show(null);
-    void send(note, to, next);
+    outsideTransition(() => {
+      if (!note || dropped === null) return show(null);
+      if (dropped.startsWith(TAB)) {
+        const to = dropped.slice(TAB.length);
+        if (to === placeOf(saved, note.id)) return show(null);
+        setTab(to);
+        return moveTo(note, to);
+      }
+      const to = placeOf(next, note.id);
+      if (!to || JSON.stringify(next[to]) === JSON.stringify(saved[to])) return show(null);
+      void send(note, to, next);
+    });
   }
 
-  const plugins = useMemo(() => StyleInjector.configure({ nonce }), [nonce]);
+  const [plugins] = useState(() => StyleInjector.configure({ nonce: pageNonce() }));
   const announcements = {
     dragstart: ({ operation }: { operation: { source: { id: unknown } | null } }) =>
       `Picked up ${titleOf(operation.source?.id)}. Use the arrow keys to move it, Space to drop it, and Escape to cancel.`,
