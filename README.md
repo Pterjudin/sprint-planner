@@ -2,7 +2,14 @@
 
 A self-hosted web app for running your own goals in 2-week sprints. One owner per install.
 
-**Status: in development.** The foundations work: sign-in, database rules, history and settings. The board, brainstorming with Claude and sprint close are being built. See [ROADMAP.md](ROADMAP.md).
+**Status: in development.** You can plan a sprint, commit it and work through it on the board. Brainstorming with Claude and closing a sprint are being built. See [ROADMAP.md](ROADMAP.md).
+
+## What it does
+
+- Plan up to three goals for two weeks, linked to your year, in a draft that changes nothing until you commit it.
+- Move sticky notes by mouse, touch or keyboard, and add your own columns.
+- Keep to limits the app enforces: three notes in Doing, and no more than 80% of your free time planned.
+- Park ideas from any page, and keep small to-dos beside the board.
 
 ## Try the demo
 

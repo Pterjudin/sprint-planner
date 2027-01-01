@@ -8,10 +8,9 @@ docker run -d --rm --name planner-test-db -e POSTGRES_PASSWORD=postgres -p 127.0
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:integration
 ```
 
-Browser tests run against the demo:
+Browser tests start two copies of the demo, one for desktop and one for phone, and remove them afterwards:
 
 ```sh
-docker compose up --build --wait
 pnpm exec playwright install chromium
 pnpm test:e2e
 ```
