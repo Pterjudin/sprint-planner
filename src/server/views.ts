@@ -3,26 +3,31 @@ import { asc, desc, eq, inArray, isNotNull, isNull, and } from 'drizzle-orm';
 import { db, type Transaction } from '@/db/client';
 import {
   boardColumns,
+  draftVersions,
   ideas,
   notes,
   planner,
   planningSessions,
   quarterlyOutcomes,
+  sprintCommits,
   sprintGoals,
   sprintNotes,
+  sprintReviews,
   sprints,
   todos,
   yearGoals,
 } from '@/db/schema';
 import { daysBetween, sprintEnd, todayIn, type IsoDate } from '@/domain/dates';
+import { comparePlan, plannedNotes } from '@/domain/retro';
 import { isOverdueForClosing } from '@/domain/sprint';
 import { sortTodos } from '@/domain/todos';
 import { datesOf, plannedMinutes } from './board';
 import { hasYearGoal, isAnswering, loadChat, loadSpending } from './brainstorm';
 import { claudeSetup } from './claude';
+import { openPlacements } from './close';
 import { present } from './mutate';
 import { read } from './owner';
-import { loadDraft, loadDraftContext, settingsOf } from './planning';
+import { draftContent, loadDraft, loadDraftContext, settingsOf } from './planning';
 
 /** One snapshot, so a page never mixes two states of the board. */
 const snapshot = <T>(
@@ -71,6 +76,7 @@ const looseNotes = (tx: Transaction) =>
       title: notes.title,
       estimateMinutes: notes.estimateMinutes,
       doneTest: notes.doneTest,
+      color: notes.color,
       toCarry: eq(notes.state, 'to_carry').mapWith(Boolean),
     })
     .from(notes)
@@ -87,12 +93,18 @@ export const loadBoard = (which: 'current' | 'next') =>
     const planned = open.find((sprint) => sprint.status === 'planned');
     const sprint = which === 'next' ? planned : (active ?? planned);
     const todoLists = await loadTodos(tx, today);
-    if (!sprint) return { today, todos: todoLists, board: null };
+    if (!sprint) {
+      const hasPast = (await tx.$count(sprints)) > 0;
+      const planning = (await tx.$count(planningSessions, eq(planningSessions.status, 'open'))) > 0;
+      return { today, todos: todoLists, board: null, hasPast, planning };
+    }
 
     const dates = datesOf(sprint);
     return {
       today,
       todos: todoLists,
+      hasPast: false,
+      planning: false,
       board: {
         sprint: {
           id: sprint.id,
@@ -136,6 +148,7 @@ export const loadBoard = (which: 'current' | 'next') =>
             title: sprintNotes.title,
             estimateMinutes: sprintNotes.estimateMinutes,
             doneTest: sprintNotes.doneTest,
+            color: notes.color,
             goalId: sprintNotes.goalId,
             columnId: sprintNotes.columnId,
             blockedReason: sprintNotes.blockedReason,
@@ -182,6 +195,7 @@ export const loadPlan = () =>
     const draft = session && (await loadDraft(tx, session.id, session.headVersion)).draft;
     return {
       today,
+      first: !session && (await tx.$count(sprints)) === 0,
       session: session && draft ? { id: session.id, version: session.headVersion, draft } : null,
       brainstorm:
         session && draft
@@ -230,7 +244,114 @@ export const loadPlan = () =>
         .where(eq(ideas.status, 'parked'))
         .orderBy(asc(ideas.createdAt)),
       backlog: await looseNotes(tx),
+      lastChange: (
+        await tx
+          .select({ text: sprintReviews.nextChange })
+          .from(sprintReviews)
+          .innerJoin(sprints, eq(sprints.id, sprintReviews.sprintId))
+          .orderBy(desc(sprints.startsOn))
+          .limit(1)
+      )[0]?.text,
     };
   });
 
 export type PlanPage = Awaited<ReturnType<typeof loadPlan>>;
+
+export const loadClose = () =>
+  snapshot('close', async (tx, today) => {
+    const [sprint] = await tx.select().from(sprints).where(eq(sprints.status, 'active'));
+    if (!sprint) return null;
+    const dates = datesOf(sprint);
+    const placed = await openPlacements(tx, sprint.id);
+    return {
+      sprint: {
+        id: sprint.id,
+        version: sprint.version,
+        name: sprint.name,
+        ...dates,
+        endsOn: sprintEnd(dates),
+        daysLeft: daysBetween(today, sprintEnd(dates)),
+      },
+      goals: await tx
+        .select({
+          id: sprintGoals.id,
+          version: sprintGoals.version,
+          slot: sprintGoals.slot,
+          title: sprintGoals.title,
+          doneStatement: sprintGoals.doneStatement,
+          met: sprintGoals.met,
+        })
+        .from(sprintGoals)
+        .where(eq(sprintGoals.sprintId, sprint.id))
+        .orderBy(asc(sprintGoals.slot)),
+      notes: placed.map(({ note, placement, done, timesCarried }) => ({
+        id: note.id,
+        version: note.version,
+        title: placement.title,
+        minutes: placement.estimateMinutes,
+        blockedReason: placement.blockedReason,
+        goalId: placement.goalId,
+        done,
+        timesCarried,
+      })),
+    };
+  });
+
+export type ClosePage = NonNullable<Awaited<ReturnType<typeof loadClose>>>;
+
+export const loadPast = () =>
+  snapshot('past', async (tx) => {
+    const closed = await tx
+      .select({ sprint: sprints, review: sprintReviews })
+      .from(sprints)
+      .innerJoin(sprintReviews, eq(sprintReviews.sprintId, sprints.id))
+      .where(eq(sprints.status, 'closed'))
+      .orderBy(desc(sprints.startsOn));
+    const sprintIds = closed.map(({ sprint }) => sprint.id);
+    const goals = await tx
+      .select()
+      .from(sprintGoals)
+      .where(inArray(sprintGoals.sprintId, sprintIds))
+      .orderBy(asc(sprintGoals.slot));
+    const placed = await tx
+      .select({
+        sprintId: sprintNotes.sprintId,
+        noteId: sprintNotes.noteId,
+        title: sprintNotes.title,
+        minutes: sprintNotes.estimateMinutes,
+        outcome: sprintNotes.outcome,
+        carryReason: sprintNotes.carryReason,
+      })
+      .from(sprintNotes)
+      .where(inArray(sprintNotes.sprintId, sprintIds))
+      .orderBy(asc(sprintNotes.createdAt));
+    const commits = await tx
+      .select({ sprintId: sprintCommits.sprintId, content: draftVersions.content })
+      .from(sprintCommits)
+      .innerJoin(draftVersions, eq(draftVersions.id, sprintCommits.draftVersionId))
+      .where(inArray(sprintCommits.sprintId, sprintIds))
+      .orderBy(asc(sprintCommits.createdAt));
+
+    return closed.map(({ sprint, review }) => {
+      const mine = <T extends { sprintId: string }>(rows: T[]) =>
+        rows.filter(({ sprintId }) => sprintId === sprint.id);
+      const drafts = mine(commits).map(({ content }) => draftContent.parse(content));
+      const { notes: results, planned, finished } = comparePlan(plannedNotes(drafts), mine(placed));
+      return {
+        id: sprint.id,
+        name: sprint.name,
+        ...datesOf(sprint),
+        planned: drafts.length > 0 ? planned : null,
+        finished,
+        goals: mine(goals).map(({ id, slot, title, met }) => ({ id, slot, title, met })),
+        notes: results.map((note) => ({
+          ...note,
+          carryReason:
+            mine(placed).findLast(({ noteId }) => noteId === note.noteId)?.carryReason ?? null,
+        })),
+        review: { slipped: review.slipped, why: review.why, nextChange: review.nextChange },
+      };
+    });
+  });
+
+export type PastSprint = Awaited<ReturnType<typeof loadPast>>[number];

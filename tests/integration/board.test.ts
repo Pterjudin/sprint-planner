@@ -40,6 +40,7 @@ const add = (estimateMinutes: number | null, goalId: string | null = plan.goal) 
     title: 'Extra',
     estimateMinutes,
     doneTest: estimateMinutes === null ? null : 'Done',
+    color: null,
     goalId,
   });
 const edit = async (change: Partial<SprintSettings>, returnNoteIds: string[] = []) =>
@@ -263,6 +264,7 @@ describe('capacity after the plan', () => {
         title: 'Renamed',
         estimateMinutes,
         doneTest: 'Logged',
+        color: 3,
         goalId: null,
       });
     await value(add(240));
@@ -270,6 +272,9 @@ describe('capacity after the plan', () => {
     expect(await code(edit(null))).toBe('note_not_ready');
     expect(await code(edit(180))).toBe('ok');
     expect(await placement(plan.first)).toMatchObject({ title: 'Renamed', estimate_minutes: 180 });
+    expect(
+      (await everything(t)).notes!.find(({ row }) => row.id === plan.first)!.row,
+    ).toMatchObject({ color: 3 });
     await value(move(plan.first, 'done'));
     expect(await code(edit(60))).toBe('done_locked');
   });

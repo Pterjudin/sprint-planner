@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { Database } from '@/db/client';
+import { expect } from 'vitest';
+import pg from 'pg';
+import { connect, type Database } from '@/db/client';
 import type { IsoDate } from '@/domain/dates';
 import { SPRINT_DEFAULTS, type SprintSettings } from '@/domain/sprint';
-import { mutate, type Json, type MutationContext } from '@/server/mutate';
+import { moveNote, startSprint } from '@/server/board';
+import { mutate, type Json, type MutationContext, type MutationResult } from '@/server/mutate';
 import * as planning from '@/server/planning';
 import type { TestDatabase } from './setup';
 
@@ -142,4 +145,63 @@ export async function draftPlan(
       key,
     );
   return { ...i, sessionId, edit, commit };
+}
+
+/** Breaks the change after 0, 1, 2… writes until it succeeds, and returns how many times it failed. */
+export async function failAtEachWrite<T>(
+  t: TestDatabase,
+  attempt: (database: Database) => Promise<MutationResult<T>>,
+): Promise<number> {
+  const before = await everything(t);
+  let writes = 0;
+  let failAt = 0;
+  class FailingClient extends pg.Client {
+    override query(...args: unknown[]) {
+      const [first] = args;
+      const text = typeof first === 'string' ? first : (first as { text: string }).text;
+      if (/^(insert|update|delete)/i.test(text) && ++writes > failAt) {
+        return Promise.reject(new Error('injected')) as never;
+      }
+      return (super.query as (...all: unknown[]) => never)(...args);
+    }
+  }
+  const pool = new pg.Pool({ connectionString: t.appUrl, max: 1, Client: FailingClient });
+  const failing = connect(pool);
+  try {
+    let result = await attempt(failing);
+    while (!result.ok) {
+      expect(result.error.code).toBe('unavailable');
+      expect(await everything(t)).toEqual(before);
+      writes = 0;
+      failAt++;
+      result = await attempt(failing);
+    }
+  } finally {
+    await pool.end();
+  }
+  return failAt;
+}
+
+/** A started sprint with one goal and two notes, the first of them finished. */
+export async function runningSprint(t: TestDatabase, custom: Partial<SprintSettings> = {}) {
+  const plan = await draftPlan(t, ids(), 600, custom);
+  const { sprintId } = await value(plan.commit());
+  await value(
+    run(t.app, (i: { sprintId: string; expectedVersion: number }, c) => startSprint(i, c, NOW), {
+      sprintId,
+      expectedVersion: 1,
+    }),
+  );
+  const done = (
+    await t.owner.query<{ id: string }>(`select id from board_columns where kind = 'done'`)
+  ).rows[0]!.id;
+  await value(
+    run(t.app, moveNote, {
+      noteId: plan.first,
+      expectedVersion: 1,
+      columnId: done,
+      beforeNoteId: null,
+    }),
+  );
+  return { ...plan, sprintId };
 }

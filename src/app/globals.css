@@ -70,10 +70,10 @@
     outline-color: #1d4ed8;
     box-shadow: none;
   }
-  dialog input:not([type='checkbox']),
+  dialog input:not([type='checkbox'], [type='radio']),
   dialog select,
   dialog textarea,
-  .paper input:not([type='checkbox']),
+  .paper input:not([type='checkbox'], [type='radio']),
   .paper select,
   .paper textarea {
     min-height: 44px;
@@ -84,7 +84,8 @@
     padding: 8px 12px;
     font-size: 16px;
   }
-  input[type='checkbox'] {
+  input[type='checkbox'],
+  input[type='radio'] {
     width: 24px;
     height: 24px;
     flex: none;
@@ -165,6 +166,12 @@
     background: var(--color-paper);
     padding: 8px 16px;
     color: var(--color-ink);
+  }
+  /* At the bottom of a phone it would cover the button that has to be pressed again. */
+  @media (width < 64rem) {
+    .notice {
+      inset: 12px 0 auto;
+    }
   }
   .notice:popover-open {
     display: flex;

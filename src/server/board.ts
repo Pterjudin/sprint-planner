@@ -175,6 +175,7 @@ const noteFields = {
   title: titleText,
   estimateMinutes: estimate.nullable(),
   doneTest: longText.nullable(),
+  color: z.int().min(1).max(6).nullable(),
 };
 
 export const addNoteInput = z.object({ ...noteFields, goalId: id.nullable() });
@@ -206,6 +207,7 @@ export async function editNote(input: z.output<typeof editNoteInput>, context: M
     title: input.title,
     estimateMinutes: input.estimateMinutes,
     doneTest: input.doneTest,
+    color: input.color,
   };
   let placed = null;
   if (placement) {

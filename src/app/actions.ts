@@ -1,6 +1,7 @@
 'use server';
 
 import * as board from '@/server/board';
+import * as close from '@/server/close';
 import * as lists from '@/server/lists';
 import { ownerAction } from '@/server/owner-action';
 import * as planning from '@/server/planning';
@@ -25,6 +26,7 @@ export const removeColumn = ownerAction(
 );
 export const startSprint = ownerAction('start_sprint', board.startSprintInput, board.startSprint);
 export const editSprint = ownerAction('edit_sprint', board.editSprintInput, board.editSprint);
+export const closeSprint = ownerAction('close_sprint', close.closeSprintInput, close.closeSprint);
 export const editGoal = ownerAction('edit_goal', board.editGoalInput, board.editGoal);
 export const parkIdea = ownerAction('park_idea', lists.parkIdeaInput, lists.parkIdea);
 export const settleIdea = ownerAction('settle_idea', lists.settleIdeaInput, lists.settleIdea);

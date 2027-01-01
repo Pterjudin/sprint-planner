@@ -5,6 +5,7 @@ import { askInput, startTurn, type TurnResult } from '@/server/brainstorm';
 import { claudeSetup } from '@/server/claude';
 import { describeError, log } from '@/server/log';
 import type { MutationResult } from '@/server/mutate';
+import { getOwner } from '@/server/owner';
 import { authorize, refuse } from '@/server/owner-action';
 
 /** Keep this equal to TURN_SECONDS. Next.js needs a plain number here. */
@@ -24,6 +25,10 @@ export async function POST(request: Request): Promise<Response> {
   const requestId = randomUUID();
   const action = 'ask_claude';
   try {
+    // `authorize` needs the body. A stranger must not get to send one.
+    if (!(await getOwner())) {
+      return only(refuse('forbidden', 'Sign in again to continue.'), 403);
+    }
     const body: unknown = await request.json().catch(() => null);
     const { key, ...input } = Object(body) as Record<string, unknown>;
     const allowed = await authorize({ action, requestId, key, input }, askInput);

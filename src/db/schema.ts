@@ -182,10 +182,13 @@ export const notes = pgTable(
       .notNull()
       .default('backlog'),
     position: integer('position').notNull().default(0),
+    /** Null means the colour of the note's goal. */
+    color: smallint('color'),
     version: version(),
     createdAt: createdAt(),
   },
   (t) => [
+    check('notes_color', sql`${t.color} between 1 and 6`),
     check('notes_state', sql`${t.state} in ('backlog', 'to_carry', 'in_sprint', 'archived')`),
     check('notes_title', filled(t.title)),
     check('notes_estimate', sql`${t.estimateMinutes} between 15 and 240`),

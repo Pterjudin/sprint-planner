@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import { requireOwner } from '@/server/owner';
 import { loadBoard } from '@/server/views';
 import { Board } from './board/board';
+import { FirstSprint } from './plan/first-sprint';
 import { TodoPanel } from './todos/todo-panel';
 import { Loading } from './ui/loading';
 import { Shell } from './ui/shell';
@@ -25,7 +26,7 @@ export default async function HomePage({
 }
 
 async function BoardPage({ next, landing }: { next: boolean; landing: boolean }) {
-  const { today, todos, board } = await loadBoard(next ? 'next' : 'current');
+  const { today, todos, board, hasPast, planning } = await loadBoard(next ? 'next' : 'current');
   return (
     <div className="flex grow flex-col gap-5 lg:flex-row">
       <div className="flex min-w-0 grow flex-col gap-5">
@@ -36,13 +37,24 @@ async function BoardPage({ next, landing }: { next: boolean; landing: boolean })
             nonce={(await headers()).get('x-nonce') ?? ''}
             landing={landing}
           />
+        ) : !hasPast && !planning ? (
+          <main className="py-2">
+            <FirstSprint today={today} />
+          </main>
         ) : (
           <main className="flex max-w-xl flex-col items-start gap-4 py-6">
-            <h1 className="text-3xl font-extrabold">No sprint yet</h1>
+            <h1 className="text-3xl font-extrabold">
+              {planning ? 'Your plan is open' : 'No sprint is running'}
+            </h1>
             <p>Pick a few goals, break them into notes, and commit. The board appears here.</p>
             <Link className="btn flex items-center bg-note-yellow text-sticky" href="/plan">
-              Plan a sprint
+              {planning ? 'Continue planning' : 'Plan a sprint'}
             </Link>
+            {hasPast && (
+              <Link className="underline underline-offset-4" href="/sprints">
+                See past sprints
+              </Link>
+            )}
           </main>
         )}
       </div>

@@ -6,6 +6,9 @@ import { addNote, archiveNote, blockNote, editNote, returnNote } from '../action
 import { useChanges } from '../ui/changes';
 import { Dialog, Field, text, whole } from '../ui/dialog';
 
+/** The place in this list is what is saved. 0 follows the goal. */
+const COLORS = ['Same as goal', 'Yellow', 'Coral', 'Blue', 'Green', 'Lilac', 'Pink'];
+
 export type AnyNote = PlacedNote | LooseNote;
 export const isPlaced = (note: AnyNote): note is PlacedNote => 'columnId' in note;
 
@@ -41,6 +44,7 @@ export function NoteDialog({
             estimateMinutes: estimate ? whole(form, 'estimate') : null,
             doneTest: text(form, 'doneTest') || null,
             goalId: text(form, 'goalId') || null,
+            color: Number(text(form, 'color')) || null,
           };
           const handlers = { done: onClose };
           if (target) void run(editNote, { ...target, ...fields }, handlers);
@@ -114,6 +118,23 @@ export function NoteDialog({
             />
           )}
         </Field>
+        <fieldset>
+          <legend className="font-bold">Colour</legend>
+          <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
+            {COLORS.map((name, index) => (
+              <label key={name} className="flex min-h-11 items-center gap-2.5">
+                <input
+                  type="radio"
+                  name="color"
+                  value={index}
+                  defaultChecked={index === (note?.color ?? 0)}
+                />
+                {index > 0 && <span aria-hidden="true" className="swatch" data-slot={index} />}
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <button className="btn-main" disabled={busy}>
           {placing ? 'Add to sprint' : 'Save note'}
         </button>
@@ -147,17 +168,22 @@ export function NoteDialog({
           </button>
         </form>
       )}
-      {target && !placing && !finished && (
+      {target && !placing && !finished && (placed || ('toCarry' in note && note.toCarry)) && (
         <button
           className="btn-line"
           disabled={busy}
-          onClick={() =>
-            void run(placed ? returnNote : (archiveNote as typeof returnNote), target, {
-              done: onClose,
-            })
-          }
+          onClick={() => void run(returnNote, target, { done: onClose })}
         >
-          {placed ? 'Return to backlog' : 'Archive'}
+          Return to backlog
+        </button>
+      )}
+      {target && !placing && !placed && (
+        <button
+          className="btn-line"
+          disabled={busy}
+          onClick={() => void run(archiveNote, target, { done: onClose })}
+        >
+          Archive
         </button>
       )}
     </Dialog>

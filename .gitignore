@@ -9,5 +9,6 @@ next-env.d.ts
 test-results/
 playwright-report/
 backups/
+*.dump
 .vercel/
 .DS_Store

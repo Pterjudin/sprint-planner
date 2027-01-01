@@ -71,13 +71,18 @@ export function BoardHeader({ board }: { board: BoardData }) {
             width={`${limit === 0 ? 0 : (sprint.plannedMinutes / limit) * 100}%`}
           />
         </svg>
-        <div className="flex gap-5">
+        <div className="flex flex-wrap gap-x-5">
           <button className="btn-quiet" onClick={() => setOpen('sprint')}>
             Edit sprint
           </button>
           <button className="btn-quiet" onClick={() => setOpen('columns')}>
             Edit columns
           </button>
+          {active && !sprint.overdue && (
+            <Link className="btn-quiet inline-flex items-center" href="/close">
+              Close sprint
+            </Link>
+          )}
         </div>
       </div>
       {!active && (
@@ -95,9 +100,12 @@ export function BoardHeader({ board }: { board: BoardData }) {
         </div>
       )}
       {sprint.overdue && (
-        <p className="basis-full rounded-md bg-paper px-4 py-3 text-ink">
-          This sprint ended on {formatDay(sprint.endsOn)}. It stays open until you close it.
-        </p>
+        <div className="flex basis-full flex-wrap items-center justify-between gap-3 rounded-md bg-paper px-4 py-3 text-ink">
+          <p>This sprint ended on {formatDay(sprint.endsOn)}. It stays open until you close it.</p>
+          <Link className="btn-main flex items-center" href="/close">
+            Close sprint
+          </Link>
+        </div>
       )}
 
       {open === 'sprint' && <SprintDialog board={board} onClose={() => setOpen(null)} />}

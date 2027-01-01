@@ -1,8 +1,10 @@
 import { db } from '@/db/client';
 import { planner } from '@/db/schema';
+import { todayIn } from '@/domain/dates';
 import { read, requireOwner } from '@/server/owner';
 import { SignOutButton } from '../sign-out-button';
 import { Shell } from '../ui/shell';
+import { ExportButton } from './export-button';
 import { TimezoneForm } from './timezone-form';
 
 export default async function SettingsPage() {
@@ -18,6 +20,7 @@ export default async function SettingsPage() {
           version={settings.version}
           options={Intl.supportedValuesOf('timeZone')}
         />
+        <ExportButton today={todayIn(settings.timezone, new Date())} />
         <div className="self-start">
           <SignOutButton />
         </div>

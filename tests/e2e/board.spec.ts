@@ -44,10 +44,9 @@ async function dragByMouse(page: Page, from: Locator, to: Locator) {
   await settled(page);
 }
 
-async function dragByTouch(page: Page, from: Locator, to: Locator) {
+async function dragByTouch(page: Page, from: Locator, to: Locator, { reached = '' } = {}) {
   const session = await page.context().newCDPSession(page);
   const start = await centre(from);
-  const end = await centre(to);
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
     session.send('Input.dispatchTouchEvent', {
       type,
@@ -56,15 +55,15 @@ async function dragByTouch(page: Page, from: Locator, to: Locator) {
   await send('touchStart', start.x, start.y);
   // A still finger for a moment starts a drag. Moving at once scrolls instead.
   await page.waitForTimeout(400);
-  for (let step = 1; step <= 20; step++) {
-    await send(
-      'touchMove',
-      start.x + ((end.x - start.x) * step) / 20,
-      start.y + ((end.y - start.y) * step) / 20,
-    );
+  // The page can scroll during a drag, and a person follows what they aim for.
+  for (let step = 1; step <= 26; step++) {
+    const end = await centre(to);
+    const part = Math.min(step, 20) / 20;
+    await send('touchMove', start.x + (end.x - start.x) * part, start.y + (end.y - start.y) * part);
     await page.waitForTimeout(16);
+    if (reached && (await to.getAttribute('class'))?.includes(reached)) break;
   }
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(reached ? 500 : 150);
   await send('touchEnd');
   await settled(page);
 }
@@ -121,6 +120,9 @@ test('a note is moved with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(250);
   await page.keyboard.press('Escape');
+  // While a note settles, focus returns to its handle. Enter would then pick it up again.
+  await settled(page);
+  await expect(grip(page, 'Easy 2 km run')).toBeFocused();
   const titles = column(page, 'This Sprint').getByRole('heading', { level: 3 });
   await expect(titles.first()).toHaveText('Easy 2 km run');
 
@@ -173,6 +175,19 @@ test('a full Doing column refuses a fourth note and says why', async ({ page }) 
   await expect(column(page, 'This Sprint').getByText('Practise with a tutor')).toBeVisible();
   await show(page, 'Doing');
   await expect(column(page, 'Doing').getByText('3 of 3', { exact: true })).toBeVisible();
+});
+
+test('a note reaches a tab even when the page is scrolled down', async ({ page }) => {
+  test.skip(!isPhone(page), 'Only a phone shows the columns as tabs.');
+  await show(page, 'Sprint');
+  const tab = page.getByRole('tab', { name: /^Done/ });
+  const dragged = grip(page, 'Practise with a tutor');
+  await tab.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200);
+  // Once the tab lights up the finger rests on it, so it must not slide away.
+  await dragByTouch(page, dragged, tab, { reached: 'bg-note-yellow' });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await expect(column(page, 'Done').getByText('Practise with a tutor')).toBeVisible();
 });
 
 test('a stale tab is told about the change and shows the latest board', async ({
@@ -240,6 +255,28 @@ test('a backlog note needs a goal, an estimate and a test before it joins', asyn
   await expect(page.getByText('0 min free')).toBeVisible();
   await show(page, 'Sprint');
   await expect(column(page, 'This Sprint').getByText('Compare print paper samples')).toBeVisible();
+});
+
+test('a note takes the colour picked for it, or its goal’s colour', async ({ page }) => {
+  await show(page, 'Backlog');
+  await column(page, 'Backlog').getByRole('button', { name: 'Add a note' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Same as goal')).toBeChecked();
+  await dialog.getByLabel('Title').fill('Stretch for ten minutes');
+  await dialog.getByLabel('Sprint goal').selectOption({ label: 'Run 3 km without stopping' });
+  await dialog.getByLabel('Estimate in minutes').fill('15');
+  await dialog.getByLabel('How will you know').fill('Logged');
+  await dialog.getByLabel('Pink').check();
+  await dialog.getByRole('button', { name: 'Save note' }).click();
+  await expect(dialog).toBeHidden();
+  await show(page, 'Sprint');
+  await expect(note(page, 'Stretch for ten minutes')).toHaveAttribute('data-slot', '6');
+  await expect(note(page, 'Easy 2 km run')).toHaveAttribute('data-slot', '1');
+  await page.getByRole('button', { name: 'Stretch for ten minutes', exact: true }).click();
+  await expect(dialog.getByLabel('Pink')).toBeChecked();
+  await dialog.getByLabel('Same as goal').check();
+  await dialog.getByRole('button', { name: 'Save note' }).click();
+  await expect(note(page, 'Stretch for ten minutes')).toHaveAttribute('data-slot', '1');
 });
 
 test('a custom column is added, used, and kept while it holds a note', async ({ page }) => {
@@ -478,9 +515,8 @@ test('nothing moves on its own when motion is reduced', async ({ page }) => {
 test('an empty planner leads from a goal to a committed sprint', async ({ page, context }) => {
   await withDemo(clear);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'No sprint yet' })).toBeVisible();
-  await page.getByRole('link', { name: 'Plan a sprint' }).click();
-  await page.getByRole('button', { name: 'Start planning' }).click();
+  await expect(page.getByRole('heading', { name: 'Set up your first sprint' })).toBeVisible();
+  expect(await scan(page)).toEqual([]);
 
   const dialog = page.getByRole('dialog');
   const add = async (kind: string, fields: Record<string, string>) => {
@@ -496,8 +532,12 @@ test('an empty planner leads from a goal to a committed sprint', async ({ page, 
   await start.fill(wednesday.toISOString().slice(0, 10));
   await page.getByLabel('Length').selectOption('3 weeks');
   await page.getByLabel('Hours available').fill('10');
-  await page.getByRole('button', { name: 'Save sprint' }).click();
+  await page.getByRole('button', { name: 'Save and start planning' }).click();
+  await expect(page.getByRole('heading', { name: 'Draft plan' })).toBeVisible();
   await expect(page.getByText('8 h free')).toBeVisible();
+  await expect(page.getByLabel('Sprint name')).toHaveValue('Back in the water');
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Continue planning' }).click();
   await add('year goal', { Title: 'Swim 1 km', 'Why does it matter': 'For my back' });
   await add('quarterly outcome', { Title: 'Swim 500 m' });
   await expect(page.getByRole('button', { name: 'Review and commit' })).toBeDisabled();

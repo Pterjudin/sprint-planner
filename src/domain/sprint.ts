@@ -113,14 +113,22 @@ export type CloseDecision = {
   reason?: string;
 };
 
+export type SprintReview = { slipped: string; why: string; nextChange: string };
+
 export function checkClose(input: {
   status: SprintStatus;
   goals: readonly { id: string; met: boolean | null }[];
   notes: readonly { id: string; done: boolean; timesCarried: number }[];
   decisions: readonly CloseDecision[];
+  review: SprintReview;
+  daysLeft: number;
+  closeEarly: boolean;
 }): Result<{ carried: string[]; returned: string[]; dropped: string[] }> {
   if (input.status !== 'active') {
     return fail('sprint_not_active', 'Only the active sprint can be closed.');
+  }
+  if (input.daysLeft > 0 && !input.closeEarly) {
+    return fail('close_early', 'This sprint has not ended. Confirm that you want to close it now.');
   }
   const undecidedGoals = input.goals.filter((goal) => goal.met === null).map((goal) => goal.id);
   if (undecidedGoals.length > 0) {
@@ -155,9 +163,22 @@ export function checkClose(input: {
       outcome.dropped.push(note.id);
     }
   }
-  return undecidedNotes.length > 0
-    ? fail('note_undecided', 'Decide what happens to every unfinished note.', {
-        noteIds: undecidedNotes,
-      })
-    : ok(outcome);
+  if (undecidedNotes.length > 0) {
+    return fail('note_undecided', 'Decide what happens to every unfinished note.', {
+      noteIds: undecidedNotes,
+    });
+  }
+  const { slipped, why, nextChange } = input.review;
+  if (nextChange.trim() === '') {
+    return fail('review_incomplete', 'Write one thing to change next time.');
+  }
+  if (somethingSlipped(input) && (slipped.trim() === '' || why.trim() === '')) {
+    return fail('review_incomplete', 'Write what slipped, and why.');
+  }
+  return ok(outcome);
 }
+
+export const somethingSlipped = (input: {
+  goals: readonly { met: boolean | null }[];
+  notes: readonly { done: boolean }[];
+}) => input.goals.some(({ met }) => !met) || input.notes.some(({ done }) => !done);

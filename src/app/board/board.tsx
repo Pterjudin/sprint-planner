@@ -1,7 +1,14 @@
 'use client';
 
 import { CollisionPriority } from '@dnd-kit/abstract';
-import { Accessibility, PointerSensor, KeyboardSensor, StyleInjector } from '@dnd-kit/dom';
+import {
+  Accessibility,
+  AutoScroller,
+  PointerSensor,
+  KeyboardSensor,
+  StyleInjector,
+  type DragDropManager,
+} from '@dnd-kit/dom';
 import { move } from '@dnd-kit/helpers';
 import {
   DragDropProvider,
@@ -60,6 +67,7 @@ export function Board({
   );
   const latest = useRef<Order | null>(null);
   const dragging = useRef(false);
+  const held = useRef(false);
   if (seen !== board) {
     setSeen(board);
     setLanded([]);
@@ -113,8 +121,19 @@ export function Board({
     void send(note, to, { ...without, [to]: [...(without[to] ?? []), note.id] });
   };
 
-  function onDragOver(event: DragOverEvent) {
+  /** Near the top of a scrolled page, scrolling would pull a tab out from under the finger. */
+  function holdPage(manager: DragDropManager, hold: boolean) {
+    const scroller = manager.registry.plugins.get(AutoScroller);
+    // Keyboard drags run with scrolling off. Only undo what this did.
+    if (!scroller || (hold ? scroller.disabled : !held.current)) return;
+    held.current = hold;
+    if (hold) scroller.disable();
+    else scroller.enable();
+  }
+
+  function onDragOver(event: DragOverEvent, manager: DragDropManager) {
     const target = event.operation.target;
+    holdPage(manager, target !== null && String(target.id).startsWith(TAB));
     // dnd-kit can report one more target while a dropped note settles. By then the move may
     // already be refused and undone, so a late report must not redo it.
     if (dragging.current && target && !String(target.id).startsWith(TAB)) {
@@ -124,8 +143,9 @@ export function Board({
     event.preventDefault();
   }
 
-  function onDragEnd(event: DragEndEvent) {
+  function onDragEnd(event: DragEndEvent, manager: DragDropManager) {
     dragging.current = false;
+    holdPage(manager, false);
     const { source, target } = event.operation;
     const note = source && notes.get(String(source.id));
     const next = latest.current ?? order;
@@ -364,7 +384,7 @@ function NoteCard({
       ref={ref}
       className="note"
       data-note={note.id}
-      data-slot={goal?.slot}
+      data-slot={note.color ?? goal?.slot}
       data-tilt={parseInt(note.id.slice(-2), 16) % 3}
       data-dragging={isDragging}
     >
