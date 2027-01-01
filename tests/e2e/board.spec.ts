@@ -473,6 +473,9 @@ test('notes slide to a new place and keep their tilt', async ({ page }) => {
 test('a dropped note settles, and another can be dragged, before the save is answered', async ({
   page,
 }) => {
+  // A slow device gives a late drag event time to arrive after the drop.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
   await page.route('**/*', async (route) => {

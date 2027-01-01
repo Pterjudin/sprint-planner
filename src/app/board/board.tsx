@@ -17,7 +17,7 @@ import {
   type DragOverEvent,
 } from '@dnd-kit/react';
 import { useSortable } from '@dnd-kit/react/sortable';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { formatMinutes } from '@/domain/format';
 import type { BoardData } from '@/server/views';
 import { moveNote, returnNote } from '../actions';
@@ -48,12 +48,6 @@ const pageNonce = () =>
     ? undefined
     : document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce;
 
-/**
- * dnd-kit calls these handlers inside a React transition, and waits for it before moving on. React
- * finishes no transition while a save is running, so a dropped note would hang until the reply.
- */
-const outsideTransition = (update: () => void) => queueMicrotask(update);
-
 export function Board({ board, landing }: { board: BoardData; landing: boolean }) {
   const { run, online } = useChanges();
   const saved = useMemo(() => orderOf(board), [board]);
@@ -69,6 +63,7 @@ export function Board({ board, landing }: { board: BoardData; landing: boolean }
       ({ kind }) => kind === (board.sprint.status === 'active' ? 'doing' : 'this_sprint'),
     )?.id ?? 'backlog',
   );
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   const latest = useRef<Order | null>(null);
   const dragging = useRef(false);
   const held = useRef(false);
@@ -87,6 +82,17 @@ export function Board({ board, landing }: { board: BoardData; landing: boolean }
   const nameOf = (columnId: string) =>
     columns.find(({ id }) => id === columnId.replace(TAB, ''))?.name ?? 'the board';
   const titleOf = (id: unknown) => notes.get(String(id))?.title ?? 'the note';
+
+  /**
+   * dnd-kit calls its handlers inside a React transition, then waits for the board to redraw. React
+   * finishes no transition while a save is running, so a dropped note would hang until the reply.
+   * Every event needs a redraw, even one that changes nothing.
+   */
+  const outsideTransition = (update: () => void) =>
+    queueMicrotask(() => {
+      update();
+      redraw();
+    });
 
   const show = (next: Order | null) => {
     latest.current = next;
@@ -141,10 +147,9 @@ export function Board({ board, landing }: { board: BoardData; landing: boolean }
     // dnd-kit can report one more target while a dropped note settles. By then the move may
     // already be refused and undone, so a late report must not redo it.
     if (dragging.current && target && !String(target.id).startsWith(TAB)) {
-      const next = { ...move(latest.current ?? saved, event) };
-      latest.current = next;
-      outsideTransition(() => setDraft(next));
+      latest.current = move(latest.current ?? saved, event);
     }
+    outsideTransition(() => setDraft(latest.current));
     // Otherwise dnd-kit also reorders the page itself, and the screen can differ from what is saved.
     event.preventDefault();
   }
