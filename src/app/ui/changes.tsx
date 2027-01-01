@@ -105,7 +105,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   return (
     <Changes value={value}>
       {!online && (
-        <p role="status" className="bg-white px-4 py-3 text-center font-bold text-ink">
+        <p role="status" className="bg-paper px-4 py-3 text-center font-bold text-ink">
           You are offline. This is the last version loaded, and it is read-only.
         </p>
       )}

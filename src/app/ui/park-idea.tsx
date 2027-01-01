@@ -15,7 +15,7 @@ export function ParkIdea() {
         {parked && 'Parked'}
       </span>
       <button
-        className="btn bg-white text-ink"
+        className="btn bg-paper text-ink"
         onClick={() => {
           setParked(false);
           setOpen(true);

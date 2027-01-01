@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getOwner } from '@/server/owner';
+import { ThemeSwitch } from '../ui/theme-switch';
 import { GitHubButton } from './github-button';
 
 export default async function SignInPage({
@@ -16,13 +17,16 @@ export default async function SignInPage({
       {error && <p role="alert">Sign-in did not work. Use the owner&apos;s GitHub account.</p>}
       {process.env.APP_BUILD === 'demo' ? (
         <form action="/api/demo/sign-in" method="post">
-          <button className="w-full rounded-md bg-white px-5 py-3 font-bold text-ink">
+          <button className="w-full rounded-md bg-paper px-5 py-3 font-bold text-ink">
             Open the demo
           </button>
         </form>
       ) : (
         <GitHubButton />
       )}
+      <div>
+        <ThemeSwitch />
+      </div>
     </main>
   );
 }

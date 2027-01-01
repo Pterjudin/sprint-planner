@@ -10,7 +10,7 @@ export function GitHubButton() {
       <button
         type="button"
         disabled={state === 'working'}
-        className="rounded-md bg-white px-5 py-3 font-bold text-ink disabled:opacity-80"
+        className="rounded-md bg-paper px-5 py-3 font-bold text-ink disabled:opacity-80"
         onClick={async () => {
           setState('working');
           try {

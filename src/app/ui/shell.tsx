@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ChangesProvider } from './changes';
 import { ParkIdea } from './park-idea';
+import { ThemeSwitch } from './theme-switch';
 
 const PAGES = [
   { href: '/', name: 'Board' },
@@ -22,7 +23,8 @@ export function Shell({ current, children }: { current: string; children: ReactN
               </Link>
             ))}
           </nav>
-          <div className="flex grow items-center justify-end gap-2">
+          <div className="flex grow items-center justify-end gap-4">
+            <ThemeSwitch />
             <ParkIdea />
           </div>
         </div>
