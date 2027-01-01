@@ -95,6 +95,7 @@ const turn: Turn = {
       availableMinutes: 0,
       lifeAdminMinutes: 0,
       limitMinutes: 0,
+      goalLimit: 3,
       plannedMinutes: 0,
     },
     questionsLeft: 5,

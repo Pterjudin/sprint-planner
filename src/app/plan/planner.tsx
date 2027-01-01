@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { NUDGE_AFTER_MS } from '@/domain/brainstorm';
 import { capacityLimit } from '@/domain/capacity';
-import type { IsoDate } from '@/domain/dates';
 import {
   describeDifference,
   draftMinutes,
@@ -16,12 +15,13 @@ import {
   type DraftItem,
   type Suggestion,
 } from '@/domain/draft';
-import { formatMinutes, formatSprint } from '@/domain/format';
+import { formatMinutes, formatSprint, formatWeeks } from '@/domain/format';
+import type { SprintSettings } from '@/domain/sprint';
 import type { PlanPage } from '@/server/views';
 import { abandonPlan, commitPlan, editPlan, openPlan, settleIdea } from '../actions';
-import { HoursFields } from '../board/sprint-dialogs';
 import { useChanges } from '../ui/changes';
-import { Dialog, Field, hoursToMinutes, text } from '../ui/dialog';
+import { Dialog } from '../ui/dialog';
+import { fromTyped, SprintFields, toTyped } from '../ui/sprint-fields';
 import { Chat } from './chat';
 import { GoalList } from './goal-list';
 import { ItemDialog, type Choice, type Seed } from './item-dialog';
@@ -39,11 +39,11 @@ export function Planner({ plan }: { plan: PlanPage }) {
         </h1>
         <p>
           {plan.planned
-            ? `It runs ${formatSprint(plan.planned.startsOn)}. You can still add goals and notes to it.`
+            ? `It runs ${formatSprint(plan.planned)}. You can still add goals and notes to it.`
             : 'Work in a draft first. Nothing reaches the board until you commit it.'}
         </p>
         <button
-          className="btn bg-note-yellow text-ink"
+          className="btn bg-note-yellow text-sticky"
           disabled={busy}
           onClick={() => void run(openPlan, {})}
         >
@@ -180,7 +180,7 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
             aria-selected={tab === name}
             aria-controls={`panel-${name}`}
             onClick={() => setTab(name)}
-            className={`min-h-11 grow rounded-md px-3 font-bold ${tab === name ? 'bg-white text-ink' : ''}`}
+            className={`min-h-11 grow rounded-md px-3 font-bold ${tab === name ? 'bg-paper text-ink' : ''}`}
           >
             {name === 'chat' ? 'Chat' : `Draft${undecided > 0 ? `, ${undecided} to decide` : ''}`}
           </button>
@@ -217,15 +217,15 @@ function OpenPlan({ plan, session }: { plan: PlanPage; session: Session }) {
           )}
           {section(
             'goal',
-            'Sprint goals, 3 at most',
+            `Sprint goals, ${draft.goalLimit} at most`,
             saved(plan.planned?.goals ?? []),
-            'What can you finish in two weeks?',
+            `What can you finish in ${formatWeeks(draft.weeks)}?`,
           )}
           {section('note', 'Notes', [], 'What are the steps, each 15 minutes to 4 hours?')}
           <SprintForm
-            key={`${draft.startsOn}-${draft.availableMinutes}-${draft.lifeAdminMinutes}`}
+            key={Object.values(toTyped(draft)).join()}
             draft={draft}
-            onSave={(fields) => change({ type: 'sprint', ...fields })}
+            onSave={(settings) => change({ type: 'sprint', settings })}
           />
           <section aria-label="Before you commit" className="paper flex flex-col gap-3">
             <h2 className="text-lg font-bold">Before you commit</h2>
@@ -420,7 +420,7 @@ function DraftRow({
         {action('Remove', onRemove)}
       </div>
       {suggestion && (
-        <div className="mb-2 flex basis-full flex-wrap items-center gap-x-3 rounded-md bg-note-plain px-3 py-2">
+        <div className="mb-2 flex basis-full flex-wrap items-center gap-x-3 rounded-md bg-tint px-3 py-2">
           <div className="min-w-0 flex-[1_1_220px] break-words">
             <p className="text-sm font-bold">Claude suggests a change</p>
             <p className="font-semibold">{suggestion.item.title}</p>
@@ -445,43 +445,23 @@ function SprintForm({
   onSave,
 }: {
   draft: Draft;
-  onSave: (fields: {
-    startsOn: IsoDate;
-    availableMinutes: number;
-    lifeAdminMinutes: number;
-  }) => void;
+  onSave: (settings: SprintSettings) => void;
 }) {
   const { busy } = useChanges();
-  const [available, setAvailable] = useState(String(draft.availableMinutes / 60));
-  const [admin, setAdmin] = useState(String(draft.lifeAdminMinutes / 60));
+  const [typed, setTyped] = useState(() => toTyped(draft));
   return (
-    <section aria-label="Dates and time" className="paper">
+    <section aria-label="Your sprint" className="paper">
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          onSave({
-            startsOn: text(form, 'startsOn') as IsoDate,
-            availableMinutes: hoursToMinutes(form, 'available'),
-            lifeAdminMinutes: hoursToMinutes(form, 'admin'),
-          });
+          onSave(fromTyped(typed));
         }}
       >
-        <h2 className="text-lg font-bold">{formatSprint(draft.startsOn)}</h2>
-        <Field label="Start on" hint="A Monday. The sprint lasts 14 days.">
-          {(field) => (
-            <input {...field} name="startsOn" type="date" required defaultValue={draft.startsOn} />
-          )}
-        </Field>
-        <HoursFields
-          available={available}
-          admin={admin}
-          onAvailable={setAvailable}
-          onAdmin={setAdmin}
-        />
+        <h2 className="text-lg font-bold">Your sprint, {formatSprint(draft)}</h2>
+        <SprintFields typed={typed} onChange={setTyped} />
         <button className="btn-line" disabled={busy}>
-          Save dates and time
+          Save sprint
         </button>
       </form>
     </section>
@@ -529,7 +509,8 @@ function CommitDialog({
   return (
     <Dialog title={adding ? 'Add to the planned sprint?' : 'Commit this sprint?'} onClose={onClose}>
       <p>
-        {formatSprint(draft.startsOn)}, {formatMinutes(draftMinutes(draft))} of new work.
+        {draft.name && `${draft.name}, `}
+        {formatSprint(draft)}, {formatMinutes(draftMinutes(draft))} of new work.
       </p>
       {(['year_goal', 'outcome', 'goal', 'note'] as const).map((kind) => {
         const items = accepted.filter((item) => item.kind === kind);

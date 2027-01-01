@@ -80,15 +80,20 @@ export const sprints = pgTable(
   'sprints',
   {
     id: id(),
+    name: text('name'),
     startsOn: date('starts_on').notNull(),
+    weeks: smallint('weeks').notNull().default(2),
     endsOn: date('ends_on')
       .notNull()
-      .generatedAlwaysAs(sql`starts_on + 13`),
+      .generatedAlwaysAs(sql`starts_on + weeks * 7 - 1`),
     status: text('status', { enum: ['planned', 'active', 'closed'] })
       .notNull()
       .default('planned'),
     availableMinutes: integer('available_minutes').notNull(),
     lifeAdminMinutes: integer('life_admin_minutes').notNull().default(0),
+    plannedPercent: smallint('planned_percent').notNull().default(80),
+    goalLimit: smallint('goal_limit').notNull().default(3),
+    doingLimit: smallint('doing_limit').notNull().default(3),
     activatedAt: at('activated_at'),
     closedAt: at('closed_at'),
     version: version(),
@@ -96,8 +101,17 @@ export const sprints = pgTable(
   },
   (t) => [
     check('sprints_status', sql`${t.status} in ('planned', 'active', 'closed')`),
-    check('sprints_monday', sql`extract(isodow from ${t.startsOn}) = 1`),
-    check('sprints_available', sql`${t.availableMinutes} between 0 and 20160`),
+    check(
+      'sprints_name',
+      sql`${t.name} is null or (${filled(t.name)} and char_length(${t.name}) <= 60)`,
+    ),
+    check('sprints_weeks', sql`${t.weeks} between 1 and 4`),
+    check(
+      'sprints_limits',
+      sql`${t.goalLimit} between 1 and 6 and ${t.doingLimit} between 1 and 6
+        and ${t.plannedPercent} between 50 and 100 and ${t.plannedPercent} % 10 = 0`,
+    ),
+    check('sprints_available', sql`${t.availableMinutes} between 0 and ${t.weeks} * 7 * 1440`),
     check('sprints_life_admin', sql`${t.lifeAdminMinutes} between 0 and ${t.availableMinutes}`),
     uniqueIndex('sprints_one_active')
       .on(t.status)
@@ -126,9 +140,9 @@ export const sprintGoals = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    check('sprint_goals_slot', sql`${t.slot} between 1 and 3`),
+    check('sprint_goals_slot', sql`${t.slot} between 1 and 6`),
     check('sprint_goals_text', sql`${filled(t.title)} and ${filled(t.doneStatement)}`),
-    unique('sprint_goals_three_per_sprint').on(t.sprintId, t.slot),
+    unique('sprint_goals_one_per_slot').on(t.sprintId, t.slot),
     unique('sprint_goals_id_sprint').on(t.id, t.sprintId),
   ],
 );
@@ -225,12 +239,12 @@ export const sprintNotes = pgTable(
       'sprint_notes_outcome',
       sql`${t.outcome} in ('done', 'carried', 'returned', 'dropped', 'removed')`,
     ),
-    check('sprint_notes_doing_slot', sql`${t.doingSlot} between 1 and 3`),
+    check('sprint_notes_doing_slot', sql`${t.doingSlot} between 1 and 6`),
     check(
       'sprint_notes_doing_has_slot',
       sql`(${t.columnKind} = 'doing') = (${t.doingSlot} is not null)`,
     ),
-    uniqueIndex('sprint_notes_doing_limit')
+    uniqueIndex('sprint_notes_one_per_doing_slot')
       .on(t.sprintId, t.doingSlot)
       .where(sql`${t.outcome} is null`),
     uniqueIndex('sprint_notes_one_open')

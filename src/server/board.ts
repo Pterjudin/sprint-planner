@@ -17,9 +17,15 @@ import {
   checkMove,
   checkRemoveColumn,
 } from '@/domain/board';
-import { checkCapacity, checkHours } from '@/domain/capacity';
-import { parseIsoDate, sprintTouchesQuarter, todayIn, type IsoDate } from '@/domain/dates';
-import { checkActivation, checkSprintDates } from '@/domain/sprint';
+import { checkCapacity } from '@/domain/capacity';
+import {
+  parseIsoDate,
+  sprintTouchesQuarter,
+  todayIn,
+  type IsoDate,
+  type SprintDates,
+} from '@/domain/dates';
+import { checkActivation, checkSettings, checkSprintDates } from '@/domain/sprint';
 import { checkVersion, must, present, reject, type MutationContext } from './mutate';
 
 const id = z.uuid();
@@ -32,8 +38,29 @@ export const isoDate = z.string().transform((value, context): IsoDate => {
   context.addIssue({ code: 'custom', message: parsed.error.message });
   return z.NEVER;
 });
-const minutes = z.int().min(0).max(20160);
 const estimate = z.int().min(15).max(240);
+
+/** Only shapes. `checkSettings` holds the rules, and explains each refusal. */
+export const sprintFields = {
+  name: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((name) => name || null)
+    .nullable(),
+  startsOn: isoDate,
+  weeks: z.int(),
+  availableMinutes: z.int(),
+  lifeAdminMinutes: z.int(),
+  plannedPercent: z.int(),
+  goalLimit: z.int(),
+  doingLimit: z.int(),
+};
+
+export const datesOf = (sprint: { startsOn: string; weeks: number }): SprintDates => ({
+  startsOn: sprint.startsOn as IsoDate,
+  weeks: sprint.weeks,
+});
 
 export const notFound = (what: string) =>
   reject({ code: 'not_found', message: `That ${what} no longer exists.` });
@@ -265,6 +292,7 @@ export async function moveNote(
           from: { kind: placement.columnKind, doingSlot: placement.doingSlot },
           to: column.kind,
           usedDoingSlots: others.flatMap((other) => other.doingSlot ?? []),
+          doingLimit: sprint.doingLimit,
         }),
       );
 
@@ -315,6 +343,7 @@ async function returnPlacement(
       from: { kind: placement.columnKind, doingSlot: placement.doingSlot },
       to: 'backlog',
       usedDoingSlots: [],
+      doingLimit: 0,
     }),
   );
   const [removed] = await tx
@@ -571,7 +600,7 @@ export async function startSprint(
   must(
     checkActivation({
       status: sprint.status,
-      startsOn: sprint.startsOn as IsoDate,
+      dates: datesOf(sprint),
       today: todayIn(planner.timezone, now),
       anotherSprintIsActive: active > 0,
       notesToCarry: await tx.$count(notes, eq(notes.state, 'to_carry')),
@@ -594,40 +623,54 @@ export async function startSprint(
   return { version: present(saved).version };
 }
 
-/** Fewer hours and the notes that no longer fit, as one change. */
-export const changeHoursInput = sprintInput.extend({
-  availableMinutes: minutes,
-  lifeAdminMinutes: minutes,
+/** Settings, and the notes that no longer fit, as one change. */
+export const editSprintInput = sprintInput.extend({
+  ...sprintFields,
   returnNoteIds: z.array(id).max(200),
 });
-export async function changeHours(
-  input: z.output<typeof changeHoursInput>,
+export async function editSprint(
+  input: z.output<typeof editSprintInput>,
   context: MutationContext,
 ) {
   const { tx, audit } = context;
-  const sprint = await findSprint(tx, input.sprintId);
-  checkVersion(input.expectedVersion, sprint);
+  const { sprintId, expectedVersion, returnNoteIds, ...settings } = input;
+  const sprint = await findSprint(tx, sprintId);
+  checkVersion(expectedVersion, sprint);
   if (sprint.status === 'closed') {
     reject({ code: 'sprint_not_active', message: 'That sprint is closed.' });
   }
-  const hours = must(checkHours(input));
-  const leaving = input.returnNoteIds.length
+  if (settings.startsOn !== sprint.startsOn || settings.weeks !== sprint.weeks) {
+    if (sprint.status !== 'planned') {
+      reject({ code: 'sprint_not_planned', message: 'A sprint keeps its dates once it starts.' });
+    }
+    await checkNewDates(tx, sprint.id, datesOf(settings));
+  }
+  const leaving = returnNoteIds.length
     ? await tx
         .select()
         .from(sprintNotes)
         .innerJoin(notes, eq(notes.id, sprintNotes.noteId))
-        .where(and(openIn(sprint.id), inArray(sprintNotes.noteId, input.returnNoteIds)))
+        .where(and(openIn(sprint.id), inArray(sprintNotes.noteId, returnNoteIds)))
     : [];
-  if (leaving.length !== new Set(input.returnNoteIds).size) notFound('note');
+  if (leaving.length !== new Set(returnNoteIds).size) notFound('note');
   for (const row of leaving) await returnPlacement(context, row.notes, row.sprint_notes);
-  must(checkCapacity(hours, await plannedMinutes(tx, sprint.id)));
+  must(
+    checkSettings(settings, {
+      goals: await tx.$count(sprintGoals, eq(sprintGoals.sprintId, sprint.id)),
+      doing: await tx.$count(
+        sprintNotes,
+        and(openIn(sprint.id), eq(sprintNotes.columnKind, 'doing')),
+      ),
+    }),
+  );
+  must(checkCapacity(settings, await plannedMinutes(tx, sprint.id)));
   const [saved] = await tx
     .update(sprints)
-    .set({ ...hours, version: sprint.version + 1 })
+    .set({ ...settings, version: sprint.version + 1 })
     .where(eq(sprints.id, sprint.id))
     .returning();
   await audit({
-    action: 'sprint_hours_changed',
+    action: 'sprint_edited',
     entity: 'sprint',
     entityId: sprint.id,
     before: sprint,
@@ -636,26 +679,12 @@ export async function changeHours(
   return { version: present(saved).version };
 }
 
-export const rescheduleInput = sprintInput.extend({ startsOn: isoDate });
-export async function reschedule(
-  input: z.output<typeof rescheduleInput>,
-  { tx, audit }: MutationContext,
-) {
-  const sprint = await findSprint(tx, input.sprintId);
-  checkVersion(input.expectedVersion, sprint);
-  if (sprint.status !== 'planned') {
-    reject({ code: 'sprint_not_planned', message: 'Only a planned sprint can move.' });
-  }
+async function checkNewDates(tx: Transaction, sprintId: string, dates: SprintDates) {
   const others = await tx
-    .select({ startsOn: sprints.startsOn })
+    .select({ startsOn: sprints.startsOn, weeks: sprints.weeks })
     .from(sprints)
-    .where(ne(sprints.id, sprint.id));
-  must(
-    checkSprintDates(
-      input.startsOn,
-      others.map((other) => other.startsOn as IsoDate),
-    ),
-  );
+    .where(ne(sprints.id, sprintId));
+  must(checkSprintDates(dates, others.map(datesOf)));
   const outcomes = await tx
     .select({
       title: sprintGoals.title,
@@ -664,27 +693,14 @@ export async function reschedule(
     })
     .from(sprintGoals)
     .innerJoin(quarterlyOutcomes, eq(quarterlyOutcomes.id, sprintGoals.outcomeId))
-    .where(eq(sprintGoals.sprintId, sprint.id));
-  const stranded = outcomes.find((outcome) => !sprintTouchesQuarter(input.startsOn, outcome));
+    .where(eq(sprintGoals.sprintId, sprintId));
+  const stranded = outcomes.find((outcome) => !sprintTouchesQuarter(dates, outcome));
   if (stranded) {
     reject({
       code: 'outcome_quarter',
       message: `"${stranded.title}" belongs to a quarter those dates do not touch.`,
     });
   }
-  const [saved] = await tx
-    .update(sprints)
-    .set({ startsOn: input.startsOn, version: sprint.version + 1 })
-    .where(eq(sprints.id, sprint.id))
-    .returning();
-  await audit({
-    action: 'sprint_rescheduled',
-    entity: 'sprint',
-    entityId: sprint.id,
-    before: sprint,
-    after: saved,
-  });
-  return { version: present(saved).version };
 }
 
 export const editGoalInput = z.object({

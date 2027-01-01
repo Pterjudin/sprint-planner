@@ -44,7 +44,7 @@ export function TimezoneForm({ timezone, version, options }: Props) {
 
   return (
     <form
-      className="flex flex-col gap-3 rounded-md bg-white p-5 text-ink"
+      className="flex flex-col gap-3 rounded-md bg-paper p-5 text-ink"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
@@ -55,7 +55,7 @@ export function TimezoneForm({ timezone, version, options }: Props) {
       </label>
       <select
         id="timezone"
-        className="min-h-11 rounded-md border border-ink/60 bg-white px-3"
+        className="min-h-11 rounded-md border border-ink/60 bg-paper px-3"
         value={value}
         onChange={(event) => {
           key.current = null;
@@ -66,10 +66,7 @@ export function TimezoneForm({ timezone, version, options }: Props) {
           <option key={option}>{option}</option>
         ))}
       </select>
-      <button
-        disabled={saving}
-        className="min-h-11 rounded-md bg-mat px-5 font-bold text-white disabled:opacity-80"
-      >
+      <button disabled={saving} className="btn-main">
         {saving ? 'Saving…' : 'Save timezone'}
       </button>
       <p role={message?.failed ? 'alert' : 'status'}>{message?.text}</p>

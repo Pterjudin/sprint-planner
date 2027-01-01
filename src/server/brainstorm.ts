@@ -102,10 +102,11 @@ async function plannerState(
     today: context.today,
     sprint: {
       startsOn: draft.startsOn,
-      endsOn: sprintEnd(draft.startsOn),
+      endsOn: sprintEnd(draft),
       availableMinutes: draft.availableMinutes,
       lifeAdminMinutes: draft.lifeAdminMinutes,
       limitMinutes: capacityLimit(draft),
+      goalLimit: draft.goalLimit,
       plannedMinutes: draftMinutes(draft) + (context.planned?.plannedMinutes ?? 0),
     },
     questionsLeft: await questionsLeft(tx, sessionId),

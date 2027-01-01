@@ -1,7 +1,7 @@
 export type DomainErrorCode =
   | 'invalid_date'
   | 'invalid_timezone'
-  | 'not_monday'
+  | 'invalid_settings'
   | 'sprint_overlap'
   | 'sprint_not_planned'
   | 'sprint_not_active'

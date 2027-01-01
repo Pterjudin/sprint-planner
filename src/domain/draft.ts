@@ -1,9 +1,9 @@
 import { checkReady } from './board';
-import { checkCapacity, checkHours, type Hours } from './capacity';
-import { sprintEnd, sprintTouchesQuarter, type IsoDate } from './dates';
+import { checkCapacity } from './capacity';
+import { sprintEnd, sprintTouchesQuarter, type IsoDate, type SprintDates } from './dates';
 import type { DomainError, Result } from './result';
 import { fail, ok } from './result';
-import { checkSprintDates, MAX_SPRINT_GOALS } from './sprint';
+import { checkSettings, checkSprintDates, type SprintSettings } from './sprint';
 
 export type DraftStatus = 'undecided' | 'accepted' | 'rejected';
 type Item<K extends string, T> = T & { id: string; kind: K; status: DraftStatus };
@@ -32,7 +32,7 @@ export type Suggestion = {
   /** The owner edited the item after Claude read it. */
   clash: boolean;
 };
-export type Draft = Hours & { startsOn: IsoDate; items: DraftItem[]; suggestions: Suggestion[] };
+export type Draft = SprintSettings & { items: DraftItem[]; suggestions: Suggestion[] };
 
 /** What is already in the planner. A draft may build on any of it. */
 export type DraftContext = {
@@ -41,7 +41,7 @@ export type DraftContext = {
   outcomes: { id: string; year: number; quarter: number }[];
   /** The planned sprint this draft adds to, if there is one. */
   planned: { goalIds: string[]; outcomeIds: string[]; plannedMinutes: number } | null;
-  otherStarts: IsoDate[];
+  otherSprints: SprintDates[];
   placeableNoteIds: string[];
 };
 
@@ -77,9 +77,11 @@ export function draftProblems(draft: Draft, context: DraftContext): DraftProblem
   };
   for (const item of accepted) known[item.kind].add(item.id);
 
-  add(checkHours(draft));
-  add(checkSprintDates(draft.startsOn, context.otherStarts));
-  if (context.today > sprintEnd(draft.startsOn)) {
+  const goals = accepted.filter((item) => item.kind === 'goal');
+  const goalCount = goals.length + (context.planned?.goalIds.length ?? 0);
+  add(checkSettings(draft, { goals: goalCount, doing: 0 }));
+  add(checkSprintDates(draft, context.otherSprints));
+  if (context.today > sprintEnd(draft)) {
     add(fail('outside_sprint_dates', 'This sprint has already ended. Choose a later start.'));
   }
 
@@ -115,7 +117,6 @@ export function draftProblems(draft: Draft, context: DraftContext): DraftProblem
     }
   }
 
-  const goals = accepted.filter((item) => item.kind === 'goal');
   const outcomes = [...context.outcomes, ...accepted.filter((item) => item.kind === 'outcome')];
   const usedOutcomes = [
     ...goals.map((goal) => ({ id: goal.outcomeId, itemId: goal.id, title: goal.title })),
@@ -127,7 +128,7 @@ export function draftProblems(draft: Draft, context: DraftContext): DraftProblem
   ];
   for (const used of usedOutcomes) {
     const outcome = outcomes.find((candidate) => candidate.id === used.id);
-    if (outcome && !sprintTouchesQuarter(draft.startsOn, outcome)) {
+    if (outcome && !sprintTouchesQuarter(draft, outcome)) {
       add(
         fail('outcome_quarter', `"${used.title}" belongs to a quarter this sprint does not touch.`),
         used.itemId,
@@ -135,11 +136,7 @@ export function draftProblems(draft: Draft, context: DraftContext): DraftProblem
     }
   }
 
-  const goalCount = goals.length + (context.planned?.goalIds.length ?? 0);
   if (goalCount === 0) add(fail('draft_empty', 'Add at least one sprint goal.'));
-  if (goalCount > MAX_SPRINT_GOALS) {
-    add(fail('goal_limit', `A sprint can have at most 3 goals. This has ${goalCount}.`));
-  }
   add(checkCapacity(draft, draftMinutes(draft) + (context.planned?.plannedMinutes ?? 0)));
   return problems;
 }
@@ -159,7 +156,7 @@ export function checkCommit(draft: Draft, context: DraftContext): Result<DraftIt
 }
 
 export type DraftChange =
-  | ({ type: 'sprint'; startsOn: IsoDate } & Hours)
+  | { type: 'sprint'; settings: SprintSettings }
   | { type: 'put'; item: DraftItem }
   | { type: 'decide'; itemId: string; status: DraftStatus }
   | { type: 'revise'; itemId: string; accept: boolean }
@@ -168,8 +165,7 @@ export type DraftChange =
 /** An item the owner writes or edits counts as accepted, because those are their words. */
 export function changeDraft(draft: Draft, change: DraftChange): Result<Draft> {
   if (change.type === 'sprint') {
-    const { startsOn, availableMinutes, lifeAdminMinutes } = change;
-    return ok({ ...draft, startsOn, availableMinutes, lifeAdminMinutes });
+    return ok({ ...draft, ...change.settings });
   }
   if (change.type === 'put') {
     const item: DraftItem = { ...change.item, status: 'accepted' };
@@ -227,6 +223,15 @@ export function describeDifference(from: Draft, to: Draft): string[] {
     from.lifeAdminMinutes !== to.lifeAdminMinutes
   ) {
     lines.push('Your hours changed');
+  }
+  if (from.name !== to.name) lines.push(`Name: ${to.name ?? 'none'}`);
+  if (from.weeks !== to.weeks) lines.push(`Weeks: ${from.weeks} to ${to.weeks}`);
+  if (
+    from.goalLimit !== to.goalLimit ||
+    from.doingLimit !== to.doingLimit ||
+    from.plannedPercent !== to.plannedPercent
+  ) {
+    lines.push('Your limits changed');
   }
   for (const item of to.items) {
     const old = from.items.find(({ id }) => id === item.id);

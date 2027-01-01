@@ -308,13 +308,13 @@ test('only finishing a goal is celebrated', async ({ page }) => {
 });
 
 test('fewer hours are saved together with the notes that no longer fit', async ({ page }) => {
-  await page.getByRole('button', { name: 'Change time' }).click();
+  await page.getByRole('button', { name: 'Edit sprint' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Hours available').fill('15');
   await expect(dialog.getByText('21 min over your limit')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Save time' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Save sprint' })).toBeDisabled();
   await dialog.getByLabel('Easy 2 km run').check();
-  await dialog.getByRole('button', { name: 'Save time' }).click();
+  await dialog.getByRole('button', { name: 'Save sprint' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('9 min free')).toBeVisible();
   await show(page, 'Backlog');
@@ -338,35 +338,132 @@ test('an idea is parked from any page, and a to-do is added and finished', async
   await expect(open.first()).toHaveAccessibleName('Renew library card, done');
 });
 
-test('every page and dialog is accessible and fits the screen', async ({ page }) => {
-  test.setTimeout(60_000);
-  const check = async (where: string) => {
-    expect(await scan(page), where).toEqual([]);
-    const spare = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(spare, `${where} scrolls sideways`).toBe(0);
-  };
-  await check('board');
-  for (const name of ['Edit columns', 'Change time', 'Park an idea', 'Run 3 km without stopping']) {
-    await page.getByRole('button', { name }).first().click();
-    await check(name);
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
-  }
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`every page and dialog is accessible and fits the screen in ${colorScheme} mode`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ colorScheme });
+    const check = async (where: string) => {
+      expect(await scan(page), where).toEqual([]);
+      const spare = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(spare, `${where} scrolls sideways`).toBe(0);
+    };
+    await check('board');
+    for (const name of [
+      'Edit columns',
+      'Edit sprint',
+      'Park an idea',
+      'Run 3 km without stopping',
+    ]) {
+      await page.getByRole('button', { name }).first().click();
+      if (name === 'Edit sprint') await page.getByText(/^Limits:/).click();
+      await check(name);
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    }
+    await show(page, 'Sprint');
+    await check('sprint column');
+    await page.getByRole('button', { name: 'Easy 2 km run', exact: true }).click();
+    await check('note');
+    for (const path of ['/todos', '/plan', '/settings']) {
+      await page.goto(path);
+      await check(path);
+    }
+    await page.goto('/plan');
+    await page.getByRole('button', { name: 'Start planning' }).click();
+    await expect(page.getByRole('heading', { name: 'Draft plan' })).toBeVisible();
+    await check('draft');
+    await page.getByRole('button', { name: 'Add a quarterly outcome' }).click();
+    await check('draft item');
+  });
+}
+
+test('the theme follows the device until the owner picks one, and stays picked', async ({
+  page,
+}) => {
+  const paper = () =>
+    page.evaluate(() => getComputedStyle(document.body).getPropertyValue('background-color'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  const light = await paper();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const dark = await paper();
+  expect(dark).not.toBe(light);
+
+  await page.getByRole('button', { name: 'Light mode' }).click();
+  expect(await paper()).toBe(light);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Dark mode' })).toBeVisible();
+  expect(await paper()).toBe(light);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Dark mode' }).click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Light mode' })).toBeVisible();
+  expect(await paper()).toBe(dark);
+});
+
+/** Names every note that slides. Counting frames instead would fail on a slow machine. */
+const watchGlides = (page: Page) =>
+  page.evaluate(() => {
+    const glides: string[] = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      if (typeof options === 'object' && options.id === 'glide') {
+        glides.push(this.querySelector('h3')?.textContent ?? '');
+      }
+      return animate.call(this, keyframes, options);
+    };
+    Object.assign(window, { glides });
+  });
+const glides = (page: Page) =>
+  page.evaluate(() => [...new Set((window as unknown as { glides: string[] }).glides)]);
+
+test('notes slide to a new place and keep their tilt', async ({ page }) => {
   await show(page, 'Sprint');
-  await check('sprint column');
-  await page.getByRole('button', { name: 'Easy 2 km run', exact: true }).click();
-  await check('note');
-  for (const path of ['/todos', '/plan', '/settings']) {
-    await page.goto(path);
-    await check(path);
-  }
-  await page.goto('/plan');
-  await page.getByRole('button', { name: 'Start planning' }).click();
-  await expect(page.getByRole('heading', { name: 'Draft plan' })).toBeVisible();
-  await check('draft');
-  await page.getByRole('button', { name: 'Add a quarterly outcome' }).click();
-  await check('draft item');
+  const tilt = (title: string) =>
+    note(page, title).evaluate((element) => getComputedStyle(element).transform);
+  const before = await tilt('Practise with a tutor');
+  await watchGlides(page);
+  await moveTo(page, 'Easy 2 km run', 'Done');
+  await expect.poll(() => glides(page)).toContain('Practise with a tutor');
+  // A phone shows one column at a time, so the moved note has nowhere to slide to.
+  if (!isPhone(page)) expect(await glides(page)).toContain('Easy 2 km run');
+  expect(await tilt('Practise with a tutor')).toBe(before);
+});
+
+test('notes do not slide when motion is reduced', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await show(page, 'Sprint');
+  await watchGlides(page);
+  await moveTo(page, 'Easy 2 km run', 'Done');
+  await show(page, 'Done');
+  await expect(column(page, 'Done').getByText('Easy 2 km run')).toBeVisible();
+  expect(await glides(page)).toEqual([]);
+});
+
+test('a sprint gets its own name and limits, and the board keeps to them', async ({ page }) => {
+  const dialog = page.getByRole('dialog');
+  const edit = async (goals: string, doing: string) => {
+    await page.getByRole('button', { name: 'Edit sprint' }).click();
+    await dialog.getByLabel('Sprint name').fill('January reset');
+    await dialog.getByText(/^Limits:/).click();
+    await dialog.getByLabel('Goals at most').selectOption(goals);
+    await dialog.getByLabel('Notes in Doing').selectOption(doing);
+    await dialog.getByRole('button', { name: 'Save sprint' }).click();
+  };
+  await edit('2', '3');
+  await expect(page.getByRole('alert').getByText('this makes 3 goals')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await edit('3', '2');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('January reset')).toBeVisible();
+  await show(page, 'Doing');
+  await expect(column(page, 'Doing').getByText('2 of 2')).toBeVisible();
+  await show(page, 'Sprint');
+  await page.getByRole('button', { name: 'Move Easy 2 km run' }).click();
+  await expect(page.getByRole('button', { name: 'Doing (full, 2 of 2)' })).toBeDisabled();
 });
 
 test('nothing moves on its own when motion is reduced', async ({ page }) => {
@@ -392,8 +489,14 @@ test('an empty planner leads from a goal to a committed sprint', async ({ page, 
     await dialog.getByRole('button', { name: 'Save to draft' }).click();
     await expect(dialog).toBeHidden();
   };
+  await page.getByLabel('Sprint name').fill('Back in the water');
+  const start = page.getByLabel('Start on');
+  const wednesday = new Date(`${await start.inputValue()}T00:00:00Z`);
+  wednesday.setUTCDate(wednesday.getUTCDate() + 2);
+  await start.fill(wednesday.toISOString().slice(0, 10));
+  await page.getByLabel('Length').selectOption('3 weeks');
   await page.getByLabel('Hours available').fill('10');
-  await page.getByRole('button', { name: 'Save dates and time' }).click();
+  await page.getByRole('button', { name: 'Save sprint' }).click();
   await expect(page.getByText('8 h free')).toBeVisible();
   await add('year goal', { Title: 'Swim 1 km', 'Why does it matter': 'For my back' });
   await add('quarterly outcome', { Title: 'Swim 500 m' });
@@ -417,6 +520,14 @@ test('an empty planner leads from a goal to a committed sprint', async ({ page, 
   await dialog.getByRole('button', { name: 'Commit', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: 'Planned sprint' })).toBeVisible();
+  await expect(page.getByText('Back in the water')).toBeVisible();
+  const saved = await withDemo((client) =>
+    client.query(
+      `select extract(isodow from starts_on)::int as weekday, ends_on - starts_on + 1 as days
+       from sprints`,
+    ),
+  );
+  expect(saved.rows).toEqual([{ weekday: 3, days: 21 }]);
   await expect(column(page, 'This Sprint').getByText('Join the lido')).toBeVisible();
   expect(await scan(page)).toEqual([]);
 });

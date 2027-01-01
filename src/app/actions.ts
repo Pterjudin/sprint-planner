@@ -24,8 +24,7 @@ export const removeColumn = ownerAction(
   board.removeColumn,
 );
 export const startSprint = ownerAction('start_sprint', board.startSprintInput, board.startSprint);
-export const changeHours = ownerAction('change_hours', board.changeHoursInput, board.changeHours);
-export const reschedule = ownerAction('reschedule', board.rescheduleInput, board.reschedule);
+export const editSprint = ownerAction('edit_sprint', board.editSprintInput, board.editSprint);
 export const editGoal = ownerAction('edit_goal', board.editGoalInput, board.editGoal);
 export const parkIdea = ownerAction('park_idea', lists.parkIdeaInput, lists.parkIdea);
 export const settleIdea = ownerAction('settle_idea', lists.settleIdeaInput, lists.settleIdea);

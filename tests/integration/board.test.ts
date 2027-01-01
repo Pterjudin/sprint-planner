@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IsoDate } from '@/domain/dates';
+import { SPRINT_DEFAULTS, type SprintSettings } from '@/domain/sprint';
 import * as board from '@/server/board';
 import { addTodo, convertTodo, editTodo } from '@/server/lists';
 import type { Json, MutationContext } from '@/server/mutate';
-import { code, draftPlan, everything, ids, NOW, reset, run, value } from './planner';
+import { code, draftPlan, everything, ids, NOW, reset, run, START, value } from './planner';
 import { createTestDatabase, type TestDatabase } from './setup';
 
 let t: TestDatabase;
@@ -41,14 +42,19 @@ const add = (estimateMinutes: number | null, goalId: string | null = plan.goal) 
     doneTest: estimateMinutes === null ? null : 'Done',
     goalId,
   });
-const hours = async (availableMinutes: number, returnNoteIds: string[] = []) =>
-  run(t.app, board.changeHours, {
+const edit = async (change: Partial<SprintSettings>, returnNoteIds: string[] = []) =>
+  run(t.app, board.editSprint, {
+    ...SPRINT_DEFAULTS,
+    startsOn: START,
+    availableMinutes: 600,
+    lifeAdminMinutes: 0,
+    ...change,
     sprintId,
     expectedVersion: await versionOf('sprints', sprintId),
-    availableMinutes,
-    lifeAdminMinutes: 0,
     returnNoteIds,
   });
+const hours = (availableMinutes: number, returnNoteIds: string[] = []) =>
+  edit({ availableMinutes }, returnNoteIds);
 const placement = async (noteId: string) =>
   (
     await t.owner.query(
@@ -93,17 +99,66 @@ describe('starting a sprint', () => {
     expect(await code(start())).toBe('ok');
   });
   it('can be rescheduled before it starts, and not after', async () => {
-    const to = async (startsOn: string) =>
-      run(t.app, board.reschedule, {
-        sprintId,
-        expectedVersion: await versionOf('sprints', sprintId),
-        startsOn: startsOn as IsoDate,
-      });
-    expect(await code(to('2027-01-26'))).toBe('not_monday');
+    const to = (startsOn: string, weeks = 2) => edit({ startsOn: startsOn as IsoDate, weeks });
+    expect(await code(to('2027-01-26'))).toBe('ok');
     expect(await code(to('2027-04-05'))).toBe('outcome_quarter');
     expect(await code(to('2027-01-25'))).toBe('ok');
+    expect(await code(to('2027-01-25', 1))).toBe('ok');
     await value(start(new Date('2027-01-25T12:00:00Z')));
     expect(await code(to('2027-02-01'))).toBe('sprint_not_planned');
+    expect(await code(to('2027-01-25', 2))).toBe('sprint_not_planned');
+  });
+  it('can start until the last day of a custom length, and not after', async () => {
+    await value(edit({ weeks: 1 }));
+    expect(await code(start(new Date('2027-01-25T00:00:00Z')))).toBe('outside_sprint_dates');
+    expect(await code(start(new Date('2027-01-24T23:59:00Z')))).toBe('ok');
+  });
+});
+
+describe('customising a sprint', () => {
+  it('saves a name and limits, before and after it starts, with one audit event each', async () => {
+    await value(edit({ name: ' January reset ', goalLimit: 5 }));
+    await value(start());
+    await value(edit({ name: 'Reset', doingLimit: 1, plannedPercent: 100 }));
+    const { rows } = await t.owner.query(
+      `select name, goal_limit, doing_limit, planned_percent,
+         (select count(*)::int from audit_events where action = 'sprint_edited') as events
+       from sprints`,
+    );
+    expect(rows).toEqual([
+      { name: 'Reset', goal_limit: 3, doing_limit: 1, planned_percent: 100, events: 2 },
+    ]);
+  });
+
+  it('applies its own Doing limit to moves', async () => {
+    await value(edit({ doingLimit: 1 }));
+    await value(start());
+    await value(move(plan.first, 'doing'));
+    expect(await code(move(plan.second, 'doing'))).toBe('doing_full');
+    await value(edit({ doingLimit: 2 }));
+    expect(await code(move(plan.second, 'doing'))).toBe('ok');
+    expect(await code(edit({ doingLimit: 1 }))).toBe('doing_full');
+  });
+
+  it('applies its own share of time, and refuses a share that no longer fits', async () => {
+    await value(edit({ availableMinutes: 150 }));
+    expect(await code(add(15))).toBe('over_capacity');
+    await value(edit({ availableMinutes: 150, plannedPercent: 90 }));
+    await value(add(15));
+    expect(await code(edit({ availableMinutes: 150, plannedPercent: 80 }))).toBe('over_capacity');
+  });
+
+  it('refuses settings outside the allowed range and changes nothing', async () => {
+    const before = await everything(t);
+    for (const change of [
+      { weeks: 5 },
+      { goalLimit: 7 },
+      { doingLimit: 0 },
+      { plannedPercent: 85 },
+    ]) {
+      expect(await code(edit(change))).toBe('invalid_settings');
+    }
+    expect((await everything(t)).sprints).toEqual(before.sprints);
   });
 });
 

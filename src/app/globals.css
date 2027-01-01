@@ -1,35 +1,72 @@
 @import 'tailwindcss';
 
+@custom-variant dark {
+  :root[data-theme='dark'] & {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) & {
+      @slot;
+    }
+  }
+}
+
 @theme {
   --font-sans: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
-  --color-mat: #17493f;
-  --color-mat-deep: #0f352e;
-  --color-ink: #1d2321;
-  --color-ink-soft: #4b5551;
-  --color-alarm: #a3260f;
+  --color-mat: light-dark(#dce8e1, #17493f);
+  --color-mat-deep: light-dark(#b4ccc0, #0f352e);
+  --color-mat-line: light-dark(#17493f14, #ffffff12);
+  --color-on-mat: light-dark(#12302a, #ffffff);
+  --color-meter: light-dark(#17493f, #ffd84d);
+  --color-paper: light-dark(#ffffff, #1b2824);
+  --color-field: light-dark(#ffffff, #111a17);
+  --color-tint: light-dark(#f4f1e6, #2c3c36);
+  --color-ink: light-dark(#1d2321, #eef3f0);
+  --color-ink-soft: light-dark(#4b5551, #b6c5be);
+  --color-alarm: light-dark(#a3260f, #ffa693);
+  --color-focus: light-dark(#1d4ed8, #9cc2ff);
+  --color-action: light-dark(#17493f, #a5dfcc);
+  --color-on-action: light-dark(#ffffff, #0f2a24);
+  /* Sticky notes keep their colours in both themes, so their text stays dark. */
+  --color-sticky: #1d2321;
   --color-note-plain: #f4f1e6;
   --color-note-yellow: #ffd84d;
   --color-note-coral: #ff9d80;
   --color-note-blue: #9fd3ff;
+  --color-note-green: #b5e389;
+  --color-note-lilac: #d4bcff;
+  --color-note-pink: #ffb1d6;
 }
 
 @layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
   body {
     background: var(--color-mat);
-    color: white;
+    color: var(--color-on-mat);
   }
   button:not(:disabled) {
     cursor: pointer;
   }
   :focus-visible {
-    outline: 3px solid white;
+    outline: 3px solid var(--color-on-mat);
     outline-offset: 2px;
-    box-shadow: 0 0 0 2px var(--color-ink);
+    box-shadow: 0 0 0 2px var(--color-mat);
   }
   .paper :focus-visible,
-  .note :focus-visible,
   .sheet :focus-visible,
   .notice :focus-visible {
+    outline-color: var(--color-focus);
+    box-shadow: none;
+  }
+  .note :focus-visible {
     outline-color: #1d4ed8;
     box-shadow: none;
   }
@@ -43,7 +80,7 @@
     width: 100%;
     border: 1px solid var(--color-ink-soft);
     border-radius: 6px;
-    background: white;
+    background: var(--color-field);
     padding: 8px 12px;
     font-size: 16px;
   }
@@ -51,15 +88,15 @@
     width: 24px;
     height: 24px;
     flex: none;
-    accent-color: var(--color-mat);
+    accent-color: var(--color-action);
   }
 }
 
 @layer components {
   .mat {
     background-image:
-      linear-gradient(#ffffff12 1px, transparent 1px),
-      linear-gradient(90deg, #ffffff12 1px, transparent 1px);
+      linear-gradient(var(--color-mat-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--color-mat-line) 1px, transparent 1px);
     background-size: 32px 32px;
   }
   .btn,
@@ -80,8 +117,8 @@
     opacity: 0.5;
   }
   .btn-main {
-    background: var(--color-mat);
-    color: white;
+    background: var(--color-action);
+    color: var(--color-on-action);
   }
   .btn-line {
     border: 1px solid currentColor;
@@ -99,7 +136,7 @@
     max-height: calc(100dvh - 24px);
     overflow-y: auto;
     border-radius: 6px;
-    background: white;
+    background: var(--color-paper);
     padding: 20px;
     color: var(--color-ink);
   }
@@ -113,7 +150,7 @@
   }
   .paper {
     border-radius: 4px;
-    background: white;
+    background: var(--color-paper);
     padding: 18px;
     color: var(--color-ink);
     box-shadow: 0 12px 18px -10px #000a;
@@ -125,7 +162,7 @@
     width: min(560px, calc(100vw - 24px));
     border: 2px solid var(--color-alarm);
     border-radius: 6px;
-    background: white;
+    background: var(--color-paper);
     padding: 8px 16px;
     color: var(--color-ink);
   }
@@ -153,7 +190,7 @@
   }
   .main-nav a[aria-current] {
     background: var(--color-note-yellow);
-    color: var(--color-ink);
+    color: var(--color-sticky);
   }
   @media (width < 64rem) {
     .main-nav {
@@ -176,17 +213,18 @@
     border-radius: 2px 2px 14px 2px;
     background: var(--color-note-plain);
     padding: 10px 12px 4px;
-    color: var(--color-ink);
+    color: var(--color-sticky);
     box-shadow:
       0 1px 0 #0002,
       0 10px 14px -8px #000a;
     transform: rotate(-0.8deg);
     touch-action: manipulation;
   }
-  .note:nth-child(3n + 2) {
+  /* From the note's id, not its place, so a note never tips over when others move. */
+  .note[data-tilt='1'] {
     transform: rotate(0.7deg);
   }
-  .note:nth-child(3n) {
+  .note[data-tilt='2'] {
     transform: rotate(-0.3deg);
   }
   .note[data-slot='1'],
@@ -200,6 +238,22 @@
   .note[data-slot='3'],
   .swatch[data-slot='3'] {
     background: var(--color-note-blue);
+  }
+  .note[data-slot='4'],
+  .swatch[data-slot='4'] {
+    background: var(--color-note-green);
+  }
+  .note[data-slot='5'],
+  .swatch[data-slot='5'] {
+    background: var(--color-note-lilac);
+  }
+  .note[data-slot='6'],
+  .swatch[data-slot='6'] {
+    background: var(--color-note-pink);
+  }
+  /* Most saves finish before this starts, so a moved note does not blink. */
+  .note .btn-quiet:disabled {
+    transition: opacity 150ms 400ms;
   }
   .note[data-dragging='true'] {
     box-shadow: 0 22px 24px -10px #000c;

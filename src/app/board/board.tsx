@@ -15,6 +15,7 @@ import { formatMinutes } from '@/domain/format';
 import type { BoardData } from '@/server/views';
 import { moveNote, returnNote } from '../actions';
 import { useChanges } from '../ui/changes';
+import { Glide } from './glide';
 import { BoardHeader } from './header';
 import { isPlaced, MoveDialog, NoteDialog, type AnyNote } from './note-dialogs';
 
@@ -66,6 +67,7 @@ export function Board({
   }
 
   const order = draft ?? saved;
+  const { doingLimit } = board.sprint;
   const notes = new Map<string, AnyNote>(
     [...board.backlog, ...board.notes].map((note) => [note.id, note]),
   );
@@ -190,9 +192,10 @@ export function Board({
             />
           ))}
         </div>
-        <main
+        <Glide
           className={`flex grow gap-4 overflow-x-auto pb-3 ${landing ? 'landing' : ''}`}
-          aria-label="Board"
+          label="Board"
+          isDragging={() => dragging.current}
         >
           {columns.map(({ id, name, kind }) => {
             const ids = order[id] ?? [];
@@ -202,14 +205,9 @@ export function Board({
                 id={id}
                 name={name}
                 doing={kind === 'doing'}
-                count={kind === 'doing' ? `${ids.length} of 3` : String(ids.length)}
+                count={kind === 'doing' ? `${ids.length} of ${doingLimit}` : String(ids.length)}
                 selected={id === tab}
               >
-                {kind === 'doing' && ids.length >= 3 && (
-                  <p className="text-sm">
-                    Three of three in progress. Finish or move one before starting another.
-                  </p>
-                )}
                 <ul className="flex flex-col gap-4">
                   {ids.map((noteId, index) => {
                     const note = notes.get(noteId);
@@ -228,6 +226,11 @@ export function Board({
                     );
                   })}
                 </ul>
+                {kind === 'doing' && ids.length >= doingLimit && (
+                  <p className="text-sm">
+                    Doing is full. Finish or move a note before starting another.
+                  </p>
+                )}
                 {(id === 'backlog' || kind === 'this_sprint') && (
                   <button className="btn-quiet self-start" onClick={() => setOpen({ kind: 'new' })}>
                     Add a note
@@ -236,7 +239,7 @@ export function Board({
               </Column>
             );
           })}
-        </main>
+        </Glide>
       </DragDropProvider>
 
       {open?.kind === 'move' && isPlaced(open.note) && (
@@ -283,7 +286,7 @@ function ColumnTab({
       aria-controls={`column-${id}`}
       onClick={onSelect}
       className={`min-h-11 grow rounded-md px-2 sm:px-3 font-bold whitespace-nowrap ${
-        isDropTarget ? 'bg-note-yellow text-ink' : selected ? 'bg-white text-ink' : ''
+        isDropTarget ? 'bg-note-yellow text-sticky' : selected ? 'bg-paper text-ink' : ''
       }`}
     >
       {label}
@@ -319,7 +322,7 @@ function Column({
       aria-label={name}
       className={`min-w-0 flex-[1_0_210px] flex-col gap-4 rounded-[10px] p-4 lg:flex ${
         selected ? 'flex' : 'hidden'
-      } ${doing ? 'bg-mat-deep/80' : 'bg-mat-deep/40'} ${isDropTarget ? 'ring-2 ring-white' : ''}`}
+      } ${doing ? 'bg-mat-deep/80' : 'bg-mat-deep/40'} ${isDropTarget ? 'ring-2 ring-on-mat' : ''}`}
     >
       <h2 className="flex justify-between text-lg font-bold">
         <span>{name}</span>
@@ -357,7 +360,14 @@ function NoteCard({
   });
   const time = note.estimateMinutes === null ? null : formatMinutes(note.estimateMinutes);
   return (
-    <li ref={ref} className="note" data-slot={goal?.slot} data-dragging={isDragging}>
+    <li
+      ref={ref}
+      className="note"
+      data-note={note.id}
+      data-slot={goal?.slot}
+      data-tilt={parseInt(note.id.slice(-2), 16) % 3}
+      data-dragging={isDragging}
+    >
       <div className="flex items-start gap-1">
         <h3 className="min-w-0 grow">
           <button
@@ -376,7 +386,7 @@ function NoteCard({
         </button>
       </div>
       {placed?.blockedReason && (
-        <p className="self-start rounded-sm bg-ink px-2 py-1 text-sm font-semibold text-white">
+        <p className="self-start rounded-sm bg-sticky px-2 py-1 text-sm font-semibold text-white">
           Blocked: {placed.blockedReason}
         </p>
       )}

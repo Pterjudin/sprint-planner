@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@/db/client';
 import type { IsoDate } from '@/domain/dates';
+import { SPRINT_DEFAULTS, type SprintSettings } from '@/domain/sprint';
 import { mutate, type Json, type MutationContext } from '@/server/mutate';
 import * as planning from '@/server/planning';
 import type { TestDatabase } from './setup';
@@ -106,7 +107,12 @@ export function items(i: ReturnType<typeof ids>) {
 }
 
 /** Opens a plan with one goal and two notes, and returns its version. */
-export async function draftPlan(t: TestDatabase, i = ids(), availableMinutes = 600) {
+export async function draftPlan(
+  t: TestDatabase,
+  i = ids(),
+  availableMinutes = 600,
+  custom: Partial<SprintSettings> = {},
+) {
   const { id: sessionId } = await value(run(t.app, planning.openPlan, {}));
   let version = 1;
   const edit = async (change: Parameters<typeof planning.editPlan>[0]['change']) => {
@@ -116,7 +122,16 @@ export async function draftPlan(t: TestDatabase, i = ids(), availableMinutes = 6
     version = saved.version;
     return version;
   };
-  await edit({ type: 'sprint', startsOn: START, availableMinutes, lifeAdminMinutes: 0 });
+  await edit({
+    type: 'sprint',
+    settings: {
+      ...SPRINT_DEFAULTS,
+      startsOn: START,
+      availableMinutes,
+      lifeAdminMinutes: 0,
+      ...custom,
+    },
+  });
   for (const item of items(i)) await edit({ type: 'put', item });
   const commit = (key?: string, expectedVersion = version) =>
     run(

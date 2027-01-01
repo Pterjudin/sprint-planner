@@ -177,7 +177,9 @@ export function MoveDialog({
 }) {
   const from = board.columns.find(({ id }) => id === note.columnId);
   const doing = board.columns.find(({ kind }) => kind === 'doing');
-  const doingFull = board.notes.filter(({ columnId }) => columnId === doing?.id).length >= 3;
+  const { doingLimit } = board.sprint;
+  const doingFull =
+    board.notes.filter(({ columnId }) => columnId === doing?.id).length >= doingLimit;
   const planned = board.sprint.status === 'planned';
   const choices = [
     ...board.columns
@@ -188,7 +190,7 @@ export function MoveDialog({
         reason: planned
           ? 'start the sprint first'
           : column.kind === 'doing' && doingFull
-            ? 'full, 3 of 3'
+            ? `full, ${doingLimit} of ${doingLimit}`
             : null,
       })),
     { id: 'backlog', name: 'Backlog', reason: from?.kind === 'done' ? 'reopen it first' : null },

@@ -12,6 +12,7 @@ import {
   type DraftStatus,
 } from '@/domain/draft';
 import { formatMinutes, formatSprint } from '@/domain/format';
+import { SPRINT_DEFAULTS } from '@/domain/sprint';
 
 const d = (date: string) => date as IsoDate;
 const goal = (id: string, status: DraftStatus = 'accepted'): DraftItem => ({
@@ -33,6 +34,7 @@ const note = (id: string, estimateMinutes = 60, status: DraftStatus = 'accepted'
   noteId: null,
 });
 const draft = (items: DraftItem[], extra: Partial<Draft> = {}): Draft => ({
+  ...SPRINT_DEFAULTS,
   startsOn: d('2027-01-18'),
   availableMinutes: 600,
   lifeAdminMinutes: 0,
@@ -45,7 +47,7 @@ const context: DraftContext = {
   yearGoalIds: ['y'],
   outcomes: [{ id: 'o', year: 2027, quarter: 1 }],
   planned: null,
-  otherStarts: [],
+  otherSprints: [],
   placeableNoteIds: ['n'],
 };
 const codes = (value: Draft, over: Partial<DraftContext> = {}) =>
@@ -69,8 +71,34 @@ describe('a draft', () => {
       {},
       ['over_capacity'],
     ],
-    ['a Tuesday start', draft([goal('g1')], { startsOn: d('2027-01-19') }), {}, ['not_monday']],
-    ['an overlap', draft([goal('g1')]), { otherStarts: [d('2027-01-11')] }, ['sprint_overlap']],
+    ['a Tuesday start', draft([goal('g1')], { startsOn: d('2027-01-19') }), {}, []],
+    [
+      'an overlap',
+      draft([goal('g1')]),
+      { otherSprints: [{ startsOn: d('2027-01-11'), weeks: 2 }] },
+      ['sprint_overlap'],
+    ],
+    [
+      'a fourth goal when the limit is 4',
+      draft(
+        ['g1', 'g2', 'g3', 'g4'].map((id) => goal(id)),
+        { goalLimit: 4 },
+      ),
+      {},
+      [],
+    ],
+    [
+      'a second goal when the limit is 1',
+      draft([goal('g1'), goal('g2')], { goalLimit: 1 }),
+      {},
+      ['goal_limit'],
+    ],
+    [
+      'everything planned when that is allowed',
+      draft([goal('g1'), note('a', 240), note('b', 240), note('c', 120)], { plannedPercent: 100 }),
+      {},
+      [],
+    ],
     [
       'a sprint already over',
       draft([goal('g1')]),
@@ -130,9 +158,17 @@ describe('a draft', () => {
 
   it('describes each difference once', () => {
     const from = draft([goal('g1'), note('a'), note('b')]);
-    const to = draft([goal('g1'), note('a', 90), note('c')], { availableMinutes: 700 });
+    const to = draft([goal('g1'), note('a', 90), note('c')], {
+      availableMinutes: 700,
+      name: 'Reset',
+      weeks: 3,
+      doingLimit: 2,
+    });
     expect(describeDifference(from, to)).toEqual([
       'Your hours changed',
+      'Name: Reset',
+      'Weeks: 2 to 3',
+      'Your limits changed',
       'Changed: a',
       'Added: c',
       'Removed: b',
@@ -143,7 +179,7 @@ describe('a draft', () => {
 describe('formatting', () => {
   it('shows minutes and sprint dates in words', () => {
     expect([15, 60, 75].map(formatMinutes)).toEqual(['15 min', '1 h', '1 h 15 min']);
-    expect(formatSprint(d('2027-01-18'))).toBe('18 to 31 January');
-    expect(formatSprint(d('2027-03-29'))).toBe('29 March to 11 April');
+    expect(formatSprint({ startsOn: d('2027-01-18'), weeks: 2 })).toBe('18 to 31 January');
+    expect(formatSprint({ startsOn: d('2027-03-29'), weeks: 2 })).toBe('29 March to 11 April');
   });
 });

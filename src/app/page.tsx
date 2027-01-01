@@ -39,11 +39,8 @@ async function BoardPage({ next, landing }: { next: boolean; landing: boolean })
         ) : (
           <main className="flex max-w-xl flex-col items-start gap-4 py-6">
             <h1 className="text-3xl font-extrabold">No sprint yet</h1>
-            <p>
-              Pick up to three goals for the next two weeks, break them into notes, and commit. The
-              board appears here.
-            </p>
-            <Link className="btn flex items-center bg-note-yellow text-ink" href="/plan">
+            <p>Pick a few goals, break them into notes, and commit. The board appears here.</p>
+            <Link className="btn flex items-center bg-note-yellow text-sticky" href="/plan">
               Plan a sprint
             </Link>
           </main>
