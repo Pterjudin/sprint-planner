@@ -261,6 +261,41 @@ test('a custom column is added, used, and kept while it holds a note', async ({ 
   await expect(page.getByRole('alert').getByText('Move its notes to another')).toBeVisible();
 });
 
+test('a second change made at once never conflicts with the first', async ({ page }) => {
+  // A slow refresh leaves time to click while the page still holds the old version.
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    if (request.method() === 'GET' && request.headers().rsc) {
+      await new Promise((done) => setTimeout(done, 700));
+    }
+    await route.continue();
+  });
+  const conflict = page.getByRole('alert').getByText('somewhere else');
+  await show(page, 'Sprint');
+  await moveTo(page, 'Easy 2 km run', 'Doing');
+  await show(page, 'Doing');
+  await moveTo(page, 'Easy 2 km run', 'Done');
+  await show(page, 'Done');
+  const saved = () =>
+    withDemo(async (client) => {
+      const { rows } = await client.query<{ column_kind: string }>(
+        `select column_kind from sprint_notes where title = 'Easy 2 km run'`,
+      );
+      return rows[0]?.column_kind;
+    });
+  await expect.poll(saved).toBe('done');
+  await expect(conflict).toBeHidden();
+
+  await page.getByRole('button', { name: 'Edit columns' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New column').fill('Waiting');
+  await dialog.getByRole('button', { name: 'Add column' }).click();
+  await dialog.getByRole('button', { name: 'Move Waiting left' }).click();
+  await dialog.getByRole('button', { name: 'Remove Waiting' }).click();
+  await expect(dialog.getByLabel('Name of Waiting')).toBeHidden();
+  await expect(conflict).toBeHidden();
+});
+
 test('only finishing a goal is celebrated', async ({ page }) => {
   await show(page, 'Sprint');
   await moveTo(page, 'Easy 2 km run', 'Done');
