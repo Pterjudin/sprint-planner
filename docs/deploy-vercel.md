@@ -13,7 +13,7 @@ You need Node 22, pnpm, the PostgreSQL client tools (`pg_dump`, the same version
 3. Make a password for the web app's own role: `openssl rand -hex 24`.
 4. Build `DATABASE_URL` from the **pooled** address, whose host contains `-pooler`. Replace the user with `planner_app` and the password with the new one.
 
-You can also create the database with Vercel's Neon integration. It gives you Postgres 18, which passes the same integration tests, but CI runs them on 17 only. Use `--no-connect`, because connecting puts the owner's address in your Vercel variables:
+You can also create the database with Vercel's Neon integration. It gives you Postgres 18. CI runs the integration tests on both 17 and 18. Use `--no-connect`, because connecting puts the owner's address in your Vercel variables:
 
 ```sh
 vercel integration add neon --name sprint-planner-db --billing-plan free_v3 \
